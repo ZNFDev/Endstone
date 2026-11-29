@@ -55,6 +55,19 @@ public:
         return chunks_;
     }
 
+    // ---- persistence: player-made block edits ----
+    // Only edits made outside world generation are kept; the rest of the terrain is regenerated from the seed.
+    struct BlockEdit { int x, y, z; BlockId id; };
+    std::vector<BlockEdit> edits() const;
+    // Replaces the edit set (used when loading a save) and applies it to every loaded chunk.
+    void setEdits(const std::vector<BlockEdit>& e);
+    void clearEdits();
+    void setGameTime(int64_t t) { time_ = t; }
+
+    // ---- persistence: block entity inventories ----
+    const std::unordered_map<int64_t, std::pair<BlockPos, Container>>& containers() const { return containers_; }
+    void setContainer(BlockPos pos, const Container& c) { containers_[editKey(pos)] = {pos, c}; }
+
     // ---- ticking (world/Ticking.cpp) ----
     int64_t gameTime() const { return time_; }
     // TickList.scheduleTick: ignored when the same kind of tick is already pending at `pos`
@@ -75,6 +88,10 @@ public:
 private:
     void decorate(int cx, int cz);
     Chunk& generateBase(int cx, int cz);
+    void applyEdits(Chunk& c, int cx, int cz) const;
+    static int64_t editKey(BlockPos p) {
+        return (static_cast<int64_t>(p.x & 0x3FFFFFF) << 38) | (static_cast<int64_t>(p.z & 0x3FFFFFF) << 12) | static_cast<int64_t>(p.y & 0xFFF);
+    }
 
     int64_t seed_;
     gen::OverworldGenerator generator_;
@@ -82,6 +99,9 @@ private:
     std::vector<ChunkPos> edited_;
     std::vector<ChunkPos> unloaded_;
     bool inDecoration_ = false;
+    // Persistent player edits, keyed by block position and indexed by chunk so regenerated chunks can be overlaid.
+    std::unordered_map<int64_t, uint16_t> edits_;
+    std::unordered_map<int64_t, std::vector<int64_t>> editsByChunk_;
 
     struct PendingTick {
         int64_t time, seq;

@@ -27,6 +27,7 @@ void usage() {
         "  --time <ticks>           start time of day (0 sunrise, 6000 noon, 18000 midnight)\n"
         "  --yaw <deg> --pitch <deg>  initial view direction\n"
         "  --raise <blocks>         spawn this many blocks above the ground\n"
+        "  --world <name>                   save folder name (worlds are saved/loaded automatically)\n"
         "  --screenshot <file.png> [--frames N]   render N frames, save PNG and exit\n"
         "Controls: WASD move, Space jump (double tap = fly), Shift sneak/descend, Ctrl or double-tap W sprint,\n"
         "  LMB break, RMB place, MMB pick, 1-9/wheel hotbar, E inventory, T skip time, G brightness, [ ] render distance,\n"
@@ -49,6 +50,7 @@ int main(int argc, char** argv) {
             cfg.seedGiven = true;
         }
         else if (a == "--assets") cfg.assets = next();
+        else if (a == "--world") cfg.worldName = next();
         else if (a == "--distance") cfg.renderDistance = std::max(3, std::min(16, std::atoi(next())));
         else if (a == "--width") cfg.width = std::atoi(next());
         else if (a == "--height") cfg.height = std::atoi(next());

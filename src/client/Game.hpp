@@ -42,6 +42,7 @@ struct GameConfig {
     int spawnY = 0;               // exact feet height (otherwise: standing on the ground)
     bool fly = false;
     std::string assets;           // path of the unpacked resource pack (default: search ./assets)
+    std::string worldName;        // save folder name (default: "New World")
     bool testInventory = false;   // dev: open the inventory at start (screenshots)
     int testInventoryRow = 0;     // dev: first inventory row shown
     float gamma = 0.0f;           // brightness option (G cycles it in game)
@@ -74,6 +75,14 @@ public:
     explicit Game(GameConfig config);
     ~Game();
     int run();
+
+    // ---- world persistence (GameSave.cpp) ----
+    std::string savePath() const;                 // saves/<world name>/level.dat
+    bool saveWorld(const std::string& path) const;
+    bool loadWorld(const std::string& path);
+    // Reads just enough of a save to pick the world seed and spawn before the World is constructed.
+    static bool peekSave(const std::string& path, int64_t& seed, double& x, double& y, double& z, int64_t& time);
+    static bool mobTypeByName(const std::string& name, entity::MobType& out);
 
 private:
     void findSpawn(int& x, int& z) const;

@@ -45,6 +45,7 @@
 #include "client/ChunkMesher.hpp"
 #include "core/JavaRandom.hpp"
 #include "core/Json.hpp"
+#include "core/SaveStream.hpp"
 #include "world/BlockModel.hpp"
 #include "world/BlockBehaviour.hpp"
 #include "world/Fluids.hpp"
@@ -1368,6 +1369,37 @@ int main() {
         auto arrow = DamageSource::causeArrowDamage(&a, &b);
         CHECK(arrow->getImmediateSource() == &a && arrow->getTrueSource() == &b && arrow->isProjectile(), "arrow damage: immediate source is the arrow, true source the shooter");
         CHECK(DamageSource::causeMobDamage(&b)->isDifficultyScaled(), "damage from a mob scales with difficulty");
+    }
+
+    // --- world persistence: bounded binary stream round-trip ---
+    {
+        saveio::Writer w;
+        w.u8(200); w.u16(60000); w.u32(4000000000u); w.i32(-123456); w.i64(-9876543210LL);
+        w.f32(0.25f); w.f64(-1.125); w.boolean(true); w.str("persist\0test");
+        saveio::Reader r(w.bytes);
+        CHECK(r.good() && r.u8() == 200 && r.u16() == 60000 && r.u32() == 4000000000u && r.i32() == -123456 &&
+              r.i64() == -9876543210LL && r.f32() == 0.25f && r.f64() == -1.125 && r.boolean() && r.str() == "persist\0test",
+              "save stream round-trips every primitive type");
+        CHECK(!r.boolean() && !r.good(), "save stream fails closed past the end of the buffer");
+    }
+
+    // --- world persistence: player block edits survive a regenerate-from-seed cycle ---
+    {
+        const int64_t seed = 12345;
+        World a(seed);
+        a.updateLoading(0, 0, 0, 1000.0);
+        const BlockId marker = findBlock("diamond_block");
+        CHECK(a.setBlock(8, 70, 8, marker), "save test: edited block is inside a loaded chunk");
+        const auto edits = a.edits();
+        CHECK(edits.size() == 1 && edits[0].x == 8 && edits[0].y == 70 && edits[0].z == 8 && edits[0].id == marker,
+              "world records exactly the player-made block edit");
+        World b(seed);
+        b.updateLoading(0, 0, 0, 1000.0);
+        CHECK(b.getBlock(8, 70, 8) != marker, "save test: the unmodified world has no marker block");
+        b.setEdits(edits);
+        CHECK(b.getBlock(8, 70, 8) == marker, "saved edits overlay regenerated terrain on load");
+        b.clearEdits();
+        CHECK(b.edits().empty(), "clearing edits empties the persistent edit set");
     }
 
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");

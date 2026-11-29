@@ -441,6 +441,7 @@ void Game::drawMenu(bool inWorld) {
             button(u, tr("menu.reportBugs"), w / 2.0f + 4, y + 48, 98, 20, false);
             if (button(u, tr("menu.options"), w / 2.0f - 102, y + 72, 98)) openMenu(Menu::Options);
             button(u, tr("menu.shareToLan"), w / 2.0f + 4, y + 72, 98, 20, false);
+            if (button(u, "Save World", w / 2.0f - 102, y + 120, 204)) saveWorld(savePath());
             if (button(u, tr("menu.returnToMenu"), w / 2.0f - 102, y + 96, 204)) { toTitle_ = true; menu_ = Menu::None; paused_ = false; }
             break;
         }

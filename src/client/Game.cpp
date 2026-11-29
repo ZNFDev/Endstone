@@ -31,24 +31,6 @@ constexpr double kTickSeconds = 0.05;  // 20 ticks per second
 constexpr double kReach = 5.0;
 constexpr float kFov = 70.0f;
 
-// --test-mob: registry names the entity bridge and the old Mob list both know
-bool mobTypeByName(const std::string& n, entity::MobType& out) {
-    static const std::pair<const char*, entity::MobType> kNames[] = {
-        {"pig", entity::MobType::Pig}, {"cow", entity::MobType::Cow}, {"sheep", entity::MobType::Sheep},
-        {"chicken", entity::MobType::Chicken}, {"mooshroom", entity::MobType::Mooshroom}, {"rabbit", entity::MobType::Rabbit},
-        {"squid", entity::MobType::Squid}, {"cod", entity::MobType::Cod}, {"salmon", entity::MobType::Salmon},
-        {"bat", entity::MobType::Bat}, {"zombie", entity::MobType::Zombie}, {"skeleton", entity::MobType::Skeleton},
-        {"creeper", entity::MobType::Creeper}, {"spider", entity::MobType::Spider}, {"husk", entity::MobType::Husk},
-        {"stray", entity::MobType::Stray}, {"wither_skeleton", entity::MobType::WitherSkeleton}, {"slime", entity::MobType::Slime},
-        {"enderman", entity::MobType::Enderman}, {"witch", entity::MobType::Witch}, {"drowned", entity::MobType::Drowned},
-        {"vindicator", entity::MobType::Vindicator}, {"pillager", entity::MobType::Pillager}, {"evoker", entity::MobType::Evoker},
-        {"vex", entity::MobType::Vex}, {"illusioner", entity::MobType::Illusioner},
-    };
-    for (const auto& [name, type] : kNames)
-        if (n == name) { out = type; return true; }
-    return false;
-}
-
 Color lerpColor(Color a, Color b, float t) {
     auto l = [&](unsigned char x, unsigned char y) { return static_cast<unsigned char>(x + (y - x) * t); };
     return {l(a.r, b.r), l(a.g, b.g), l(a.b, b.b), 255};
@@ -71,7 +53,26 @@ void lookVector(float yaw, float pitch, double out[3]) {
 
 }  // namespace
 
+// --test-mob: registry names the entity bridge and the old Mob list both know
+bool Game::mobTypeByName(const std::string& n, entity::MobType& out) {
+    static const std::pair<const char*, entity::MobType> kNames[] = {
+        {"pig", entity::MobType::Pig}, {"cow", entity::MobType::Cow}, {"sheep", entity::MobType::Sheep},
+        {"chicken", entity::MobType::Chicken}, {"mooshroom", entity::MobType::Mooshroom}, {"rabbit", entity::MobType::Rabbit},
+        {"squid", entity::MobType::Squid}, {"cod", entity::MobType::Cod}, {"salmon", entity::MobType::Salmon},
+        {"bat", entity::MobType::Bat}, {"zombie", entity::MobType::Zombie}, {"skeleton", entity::MobType::Skeleton},
+        {"creeper", entity::MobType::Creeper}, {"spider", entity::MobType::Spider}, {"husk", entity::MobType::Husk},
+        {"stray", entity::MobType::Stray}, {"wither_skeleton", entity::MobType::WitherSkeleton}, {"slime", entity::MobType::Slime},
+        {"enderman", entity::MobType::Enderman}, {"witch", entity::MobType::Witch}, {"drowned", entity::MobType::Drowned},
+        {"vindicator", entity::MobType::Vindicator}, {"pillager", entity::MobType::Pillager}, {"evoker", entity::MobType::Evoker},
+        {"vex", entity::MobType::Vex}, {"illusioner", entity::MobType::Illusioner},
+    };
+    for (const auto& [name, type] : kNames)
+        if (n == name) { out = type; return true; }
+    return false;
+}
+
 Game::Game(GameConfig config) : cfg_(std::move(config)) {
+    worldName_ = cfg_.worldName.empty() ? "New World" : cfg_.worldName;
     if (!cfg_.seedGiven) cfg_.seed = static_cast<int64_t>(std::random_device{}()) << 8 ^ std::random_device{}();
     time_ = cfg_.startTime;
 
@@ -154,6 +155,17 @@ void Game::drawInventoryPlayer() {
 
 // A new world: generator, renderer and a fresh player (CreateWorldScreen -> Minecraft.launchIntegratedServer)
 void Game::startWorld() {
+    // A save for this world name wins over the command-line seed: terrain is regenerated from the saved seed and
+    // the player edits are overlaid when their chunks are generated.
+    const std::string path = savePath();
+    int64_t savedSeed = 0, savedTime = 0;
+    double sx = 0, sy = 0, sz = 0;
+    const bool hasSave = peekSave(path, savedSeed, sx, sy, sz, savedTime);
+    if (hasSave) {
+        cfg_.seed = savedSeed; cfg_.seedGiven = true;
+        cfg_.hasSpawn = true; cfg_.hasSpawnY = true;
+        cfg_.spawnX = math::floorInt(sx); cfg_.spawnY = math::floorInt(sy); cfg_.spawnZ = math::floorInt(sz);
+    }
     world_ = std::make_unique<World>(cfg_.seed);
     const int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 4);
     renderer_ = std::make_unique<WorldRenderer>(*world_, atlas_->texture(), threads);
@@ -176,9 +188,11 @@ void Game::startWorld() {
     }
     menu_ = Menu::None;
     loadingPhase();
+    if (hasSave) loadWorld(path);  // exact player state, inventory, edits, containers and entities
 }
 
 void Game::endWorld() {
+    saveWorld(savePath());  // autosave on leaving the world (title / quit / screenshot runs)
     entities_.clear();
     playerProxy_.reset();
     entity::WorldHooks::allEntities = nullptr; entity::WorldHooks::closestPlayer = nullptr; entity::WorldHooks::isDaytime = nullptr; entity::WorldHooks::explode = nullptr;
@@ -485,6 +499,7 @@ void Game::pickBlock() {
 
 // ----------------------------------------------------------------------------- input
 void Game::handleInput(float dt) {
+    if (IsKeyPressed(KEY_F6)) saveWorld(savePath());  // manual save
     if (menu_ != Menu::None) return;  // screens handle their own input (GameScreens.cpp)
     if (dead_) { openMenu(Menu::Death); return; }
     if (IsKeyPressed(KEY_ESCAPE)) {

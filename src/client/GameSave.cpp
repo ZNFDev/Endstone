@@ -1,0 +1,302 @@
+// World persistence: one versioned binary file per world (saves/<name>/level.dat). Terrain is regenerated from the
+// seed; only player-made block edits, container contents, entities and the player/game state are stored.
+#include "client/Game.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
+
+#include "core/SaveStream.hpp"
+#include "entity/LivingEntity.hpp"
+
+namespace mc::client {
+
+namespace {
+
+using saveio::Reader;
+using saveio::Writer;
+
+constexpr char kMagic[8] = {'M', 'C', 'P', 'P', 'W', 'L', 'D', '1'};
+constexpr uint32_t kVersion = 1;
+
+void writeItem(Writer& w, const ItemStack& s) { w.u16(s.id); w.i32(s.count); }
+ItemStack readItem(Reader& r) { return {static_cast<ItemId>(r.u16()), r.i32()}; }
+
+void writeMob(Writer& w, const entity::Mob& m) {
+    w.u8(static_cast<uint8_t>(m.type));
+    w.f64(m.x); w.f64(m.y); w.f64(m.z);
+    w.f64(m.prevX); w.f64(m.prevY); w.f64(m.prevZ);
+    w.f64(m.vx); w.f64(m.vy); w.f64(m.vz);
+    w.f32(m.bodyYaw); w.f32(m.prevBodyYaw); w.f32(m.headYaw); w.f32(m.prevHeadYaw); w.f32(m.pitch);
+    w.f32(m.limbSwing); w.f32(m.limbSwingAmount); w.f32(m.prevLimbSwingAmount);
+    w.f32(m.health); w.f32(m.fallDistance);
+    w.i32(m.hurtTime); w.i32(m.invulnerable); w.i32(m.deathTime); w.i32(m.age); w.i32(m.air);
+    w.i32(m.panicTicks); w.i32(m.lookTicks); w.i32(m.eggTimer);
+    w.f64(m.targetX); w.f64(m.targetY); w.f64(m.targetZ);
+    w.f32(m.tentacle); w.f32(m.prevTentacle); w.f32(m.squish); w.f32(m.prevSquish);
+    w.i32(m.slimeSize); w.i32(m.armPose);
+    w.i32(m.attackCooldown); w.i32(m.fire); w.i32(m.fuse); w.i32(m.prevFuse); w.i32(m.idle);
+    w.f32(m.swingProgress);
+    w.str(m.color);
+    w.boolean(m.onGround); w.boolean(m.inWater); w.boolean(m.collided); w.boolean(m.moving);
+    w.boolean(m.sheared); w.boolean(m.child); w.boolean(m.hanging); w.boolean(m.invisible); w.boolean(m.aggressive);
+    for (int i = 0; i < 4; ++i) for (int j = 0; j < 3; ++j) w.f32(m.ghost[i][j]);
+}
+
+entity::Mob readMob(Reader& r) {
+    entity::Mob m;
+    m.type = static_cast<entity::MobType>(r.u8());
+    m.x = r.f64(); m.y = r.f64(); m.z = r.f64();
+    m.prevX = r.f64(); m.prevY = r.f64(); m.prevZ = r.f64();
+    m.vx = r.f64(); m.vy = r.f64(); m.vz = r.f64();
+    m.bodyYaw = r.f32(); m.prevBodyYaw = r.f32(); m.headYaw = r.f32(); m.prevHeadYaw = r.f32(); m.pitch = r.f32();
+    m.limbSwing = r.f32(); m.limbSwingAmount = r.f32(); m.prevLimbSwingAmount = r.f32();
+    m.health = r.f32(); m.fallDistance = r.f32();
+    m.hurtTime = r.i32(); m.invulnerable = r.i32(); m.deathTime = r.i32(); m.age = r.i32(); m.air = r.i32();
+    m.panicTicks = r.i32(); m.lookTicks = r.i32(); m.eggTimer = r.i32();
+    m.targetX = r.f64(); m.targetY = r.f64(); m.targetZ = r.f64();
+    m.tentacle = r.f32(); m.prevTentacle = r.f32(); m.squish = r.f32(); m.prevSquish = r.f32();
+    m.slimeSize = r.i32(); m.armPose = r.i32();
+    m.attackCooldown = r.i32(); m.fire = r.i32(); m.fuse = r.i32(); m.prevFuse = r.i32(); m.idle = r.i32();
+    m.swingProgress = r.f32();
+    m.color = r.str();
+    m.onGround = r.boolean(); m.inWater = r.boolean(); m.collided = r.boolean(); m.moving = r.boolean();
+    m.sheared = r.boolean(); m.child = r.boolean(); m.hanging = r.boolean(); m.invisible = r.boolean(); m.aggressive = r.boolean();
+    for (int i = 0; i < 4; ++i) for (int j = 0; j < 3; ++j) m.ghost[i][j] = r.f32();
+    return m;
+}
+
+void writeEntity(Writer& w, const entity::Entity& e) {
+    w.str(e.getType().name);
+    w.f64(e.prevPosX); w.f64(e.prevPosY); w.f64(e.prevPosZ);
+    w.f64(e.posX); w.f64(e.posY); w.f64(e.posZ);
+    w.f32(e.prevRotationYaw); w.f32(e.prevRotationPitch); w.f32(e.rotationYaw); w.f32(e.rotationPitch);
+    float headYaw = 0, bodyYaw = 0;
+    if (const auto* le = dynamic_cast<const entity::LivingEntity*>(&e)) { headYaw = le->rotationYawHead; bodyYaw = le->renderYawOffset; }
+    w.f32(headYaw); w.f32(bodyYaw);
+    const auto& motion = e.getMotion();
+    w.f64(motion.x); w.f64(motion.y); w.f64(motion.z);
+    w.i32(e.ticksExisted); w.i32(e.hurtResistantTime); w.i32(e.getFireTicks()); w.i32(e.getAir());
+    w.boolean(e.onGround); w.boolean(e.sneaking); w.boolean(e.sprinting);
+    float health = 1.0f;
+    int hurt = 0, death = 0;
+    if (const auto* le = dynamic_cast<const entity::LivingEntity*>(&e)) {
+        health = le->getHealth(); hurt = le->hurtTime; death = le->deathTime;
+    }
+    w.f32(health); w.i32(hurt); w.i32(death);
+}
+
+std::string sanitize(const std::string& name) {
+    std::string out;
+    for (char c : name) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_') out.push_back(c);
+        else if (c == ' ') out.push_back('_');
+    }
+    if (out.empty()) out = "world";
+    return out;
+}
+
+}  // namespace
+
+std::string Game::savePath() const {
+    return "saves/" + sanitize(worldName_) + "/level.dat";
+}
+
+bool Game::peekSave(const std::string& path, int64_t& seed, double& x, double& y, double& z, int64_t& time) {
+    std::vector<uint8_t> buf;
+    Reader r;
+    if (!r.readFile(path, buf) || buf.size() < 8 + 4) return false;
+    if (std::memcmp(buf.data(), kMagic, 8) != 0) return false;
+    r.pos = 8;
+    if (r.u32() != kVersion) return false;
+    r.str();                       // world name
+    seed = r.i64();
+    time = r.i64();
+    r.i64();                       // world time
+    r.i32(); r.i32(); r.i32();     // spawn position
+    for (int i = 0; i < 3; ++i) r.u8();  // creative, dead, (reserved)
+    r.f32();                       // health
+    r.i32(); r.i32(); r.f32(); r.f32();  // food, timer, saturation, exhaustion
+    r.i32(); r.i32(); r.i32(); r.i32(); r.f32();  // air, fire, invulnerable, hurt, fall distance
+    r.i32(); r.i32();              // selected, craft size
+    x = r.f64(); y = r.f64(); z = r.f64();
+    return r.good();
+}
+
+bool Game::saveWorld(const std::string& path) const {
+    if (!world_) return false;
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+    if (ec) return false;
+    Writer w;
+    w.raw(kMagic, 8);
+    w.u32(kVersion);
+    w.str(worldName_);
+    w.i64(cfg_.seed);
+    w.i64(time_);
+    w.i64(world_->gameTime());
+    w.i32(spawnPos_.x); w.i32(spawnPos_.y); w.i32(spawnPos_.z);
+    w.boolean(creative_); w.boolean(dead_); w.boolean(false);
+    w.f32(health_);
+    w.i32(food_.food); w.i32(food_.timer); w.f32(food_.saturation); w.f32(food_.exhaustion);
+    w.i32(air_); w.i32(fireTicks_); w.i32(invulnerable_); w.i32(hurtTime_); w.f32(fallDistance_);
+    w.i32(selected_); w.i32(craftSize_);
+    w.f64(player_.x); w.f64(player_.y); w.f64(player_.z);
+    w.f64(player_.prevX); w.f64(player_.prevY); w.f64(player_.prevZ);
+    w.f64(player_.vx); w.f64(player_.vy); w.f64(player_.vz);
+    w.f32(player_.yaw); w.f32(player_.pitch);
+    w.boolean(player_.onGround); w.boolean(player_.flying); w.boolean(player_.sprinting); w.boolean(player_.sneaking);
+    w.u32(static_cast<uint32_t>(inv_.size()));
+    for (const ItemStack& s : inv_) writeItem(w, s);
+    w.u32(static_cast<uint32_t>(grid_.size()));
+    for (const ItemStack& s : grid_) writeItem(w, s);
+    writeItem(w, cursor_);
+    w.u32(static_cast<uint32_t>(ender_.size()));
+    for (const ItemStack& s : ender_) writeItem(w, s);
+
+    const auto edits = world_->edits();
+    w.u32(static_cast<uint32_t>(edits.size()));
+    for (const auto& e : edits) { w.i32(e.x); w.i32(e.y); w.i32(e.z); w.u16(static_cast<uint16_t>(e.id)); }
+    w.u32(static_cast<uint32_t>(world_->containers().size()));
+    for (const auto& [key, entry] : world_->containers()) {
+        (void)key;
+        w.i32(entry.first.x); w.i32(entry.first.y); w.i32(entry.first.z);
+        w.u32(static_cast<uint32_t>(entry.second.items.size()));
+        for (const ItemStack& s : entry.second.items) writeItem(w, s);
+        w.i32(entry.second.burn); w.i32(entry.second.burnTotal); w.i32(entry.second.cook); w.i32(entry.second.cookTotal);
+    }
+
+    w.u32(static_cast<uint32_t>(mobs_.size()));
+    for (const entity::Mob& m : mobs_) writeMob(w, m);
+    w.u32(static_cast<uint32_t>(entities_.size()));
+    for (const auto& up : entities_) if (up && !up->removed) writeEntity(w, *up);
+    w.u32(static_cast<uint32_t>(drops_.size()));
+    for (const Drop& d : drops_) {
+        writeItem(w, d.stack);
+        w.f64(d.x); w.f64(d.y); w.f64(d.z); w.f64(d.vx); w.f64(d.vy); w.f64(d.vz);
+        w.i32(d.age); w.i32(d.pickupDelay); w.f32(d.hoverStart);
+    }
+    w.u32(static_cast<uint32_t>(arrows_.size()));
+    for (const Arrow& a : arrows_) {
+        w.f64(a.x); w.f64(a.y); w.f64(a.z); w.f64(a.prevX); w.f64(a.prevY); w.f64(a.prevZ);
+        w.f64(a.vx); w.f64(a.vy); w.f64(a.vz); w.f32(a.yaw); w.f32(a.pitch); w.i32(a.age); w.boolean(a.inGround);
+    }
+    return w.writeFile(path);
+}
+
+bool Game::loadWorld(const std::string& path) {
+    if (!world_) return false;
+    std::vector<uint8_t> buf;
+    Reader r;
+    if (!r.readFile(path, buf) || buf.size() < 8 + 4) return false;
+    if (std::memcmp(buf.data(), kMagic, 8) != 0) return false;
+    r.pos = 8;
+    const uint32_t version = r.u32();
+    if (version != kVersion || !r.good()) return false;
+    worldName_ = r.str();
+    const int64_t seed = r.i64();
+    if (seed != cfg_.seed) return false;  // startWorld must construct the World with the saved seed
+    time_ = r.i64();
+    world_->setGameTime(r.i64());
+    spawnPos_ = {r.i32(), r.i32(), r.i32()};
+    creative_ = r.boolean(); dead_ = r.boolean(); r.boolean();
+    health_ = r.f32();
+    food_.food = r.i32(); food_.timer = r.i32(); food_.saturation = r.f32(); food_.exhaustion = r.f32();
+    air_ = r.i32(); fireTicks_ = r.i32(); invulnerable_ = r.i32(); hurtTime_ = r.i32(); fallDistance_ = r.f32();
+    selected_ = r.i32(); craftSize_ = r.i32();
+    player_.x = r.f64(); player_.y = r.f64(); player_.z = r.f64();
+    player_.prevX = r.f64(); player_.prevY = r.f64(); player_.prevZ = r.f64();
+    player_.vx = r.f64(); player_.vy = r.f64(); player_.vz = r.f64();
+    player_.yaw = r.f32(); player_.pitch = r.f32();
+    player_.onGround = r.boolean(); player_.flying = r.boolean(); player_.sprinting = r.boolean(); player_.sneaking = r.boolean();
+    const uint32_t nInv = r.u32();
+    inv_ = {};
+    for (uint32_t i = 0; i < nInv && i < inv_.size(); ++i) inv_[i] = readItem(r);
+    const uint32_t nGrid = r.u32();
+    grid_ = {};
+    for (uint32_t i = 0; i < nGrid && i < grid_.size(); ++i) grid_[i] = readItem(r);
+    cursor_ = readItem(r);
+    const uint32_t nEnder = r.u32();
+    ender_.assign(nEnder, {});
+    for (uint32_t i = 0; i < nEnder; ++i) ender_[i] = readItem(r);
+
+    const uint32_t nEdits = r.u32();
+    std::vector<World::BlockEdit> edits;
+    edits.reserve(nEdits);
+    for (uint32_t i = 0; i < nEdits; ++i) {
+        const int x = r.i32(), y = r.i32(), z = r.i32();
+        edits.push_back({x, y, z, static_cast<BlockId>(r.u16())});
+    }
+    world_->setEdits(edits);
+    const uint32_t nContainers = r.u32();
+    for (uint32_t i = 0; i < nContainers; ++i) {
+        const BlockPos p{r.i32(), r.i32(), r.i32()};
+        Container c;
+        const uint32_t n = r.u32();
+        c.items.resize(n);
+        for (uint32_t j = 0; j < n; ++j) c.items[j] = readItem(r);
+        c.burn = r.i32(); c.burnTotal = r.i32(); c.cook = r.i32(); c.cookTotal = r.i32();
+        world_->setContainer(p, c);
+    }
+
+    mobs_.clear();
+    const uint32_t nMobs = r.u32();
+    for (uint32_t i = 0; i < nMobs; ++i) mobs_.push_back(readMob(r));
+    entities_.clear();
+    const uint32_t nEntities = r.u32();
+    for (uint32_t i = 0; i < nEntities; ++i) {
+        const std::string name = r.str();
+        const double px = r.f64(), py = r.f64(), pz = r.f64();
+        const double ox = r.f64(), oy = r.f64(), oz = r.f64();
+        const float pry = r.f32(), prp = r.f32(), ry = r.f32(), rp = r.f32();
+        const float hy = r.f32(), ofs = r.f32();
+        const double mx = r.f64(), my = r.f64(), mz = r.f64();
+        const int age = r.i32(), resist = r.i32(), fire = r.i32(), air = r.i32();
+        const bool onGround = r.boolean(), sneaking = r.boolean(), sprinting = r.boolean();
+        const float health = r.f32();
+        const int hurt = r.i32(), death = r.i32();
+        if (!r.good()) return false;
+        entity::MobType type;
+        if (!Game::mobTypeByName(name, type)) continue;  // arrows / fangs / other transient entities are not restored
+        entity::Mob view;
+        view.type = type; view.x = ox; view.y = oy; view.z = oz; view.bodyYaw = ry; view.color = "white";
+        if (!spawnAnimal(view) && !spawnHostile(type, ox, oy, oz, ry)) continue;
+        entity::Entity& e = *entities_.back();
+        e.setPosition(px, py, pz);
+        e.prevPosX = ox; e.prevPosY = oy; e.prevPosZ = oz;
+        e.setRotation(ry, rp);
+        e.prevRotationYaw = pry; e.prevRotationPitch = prp;
+        e.setMotion(mx, my, mz);
+        e.ticksExisted = age; e.hurtResistantTime = resist; e.setFireTicks(fire); e.setAir(air);
+        e.onGround = onGround; e.sneaking = sneaking; e.sprinting = sprinting;
+        if (auto* le = dynamic_cast<entity::LivingEntity*>(&e)) {
+            le->rotationYawHead = hy; le->renderYawOffset = ofs;
+            le->prevRotationYawHead = hy; le->prevRenderYawOffset = ofs;
+            le->setHealth(health); le->hurtTime = hurt; le->deathTime = death;
+        }
+    }
+    drops_.clear();
+    const uint32_t nDrops = r.u32();
+    for (uint32_t i = 0; i < nDrops; ++i) {
+        Drop d;
+        d.stack = readItem(r);
+        d.x = r.f64(); d.y = r.f64(); d.z = r.f64(); d.vx = r.f64(); d.vy = r.f64(); d.vz = r.f64();
+        d.age = r.i32(); d.pickupDelay = r.i32(); d.hoverStart = r.f32();
+        drops_.push_back(d);
+    }
+    arrows_.clear();
+    const uint32_t nArrows = r.u32();
+    for (uint32_t i = 0; i < nArrows; ++i) {
+        Arrow a;
+        a.x = r.f64(); a.y = r.f64(); a.z = r.f64(); a.prevX = r.f64(); a.prevY = r.f64(); a.prevZ = r.f64();
+        a.vx = r.f64(); a.vy = r.f64(); a.vz = r.f64(); a.yaw = r.f32(); a.pitch = r.f32(); a.age = r.i32(); a.inGround = r.boolean();
+        arrows_.push_back(a);
+    }
+    if (!r.good()) return false;
+    breaking_ = false; inventoryOpen_ = false; paused_ = false; screen_ = 0;
+    return true;
+}
+
+}  // namespace mc::client

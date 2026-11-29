@@ -14,6 +14,7 @@ shader and meshes; everything else is plain C++ with no other dependencies.
 | ![Illusioner](screenshots/mob_illusioner.png) | ![Dropped items](screenshots/drops3.png) |
 | ![Held block](screenshots/hand_block.png) | ![Vex](screenshots/mob_vex5.png) |
 | ![Enderman](screenshots/mob_enderman.png) | ![Evoker fangs](screenshots/fangs.png) |
+| ![Saved world](screenshots/persist_load3.png) | ![Saved survival state](screenshots/persist_surv_load.png) |
 
 ## Resource pack + data pack
 The game loads real Minecraft textures at runtime. Unzip your `mc_assets.zip` so that `textures/` sits at
@@ -80,6 +81,11 @@ E creative inventory (every item, vanilla order) · T skip time ·
   respawn; mining with tool tiers and break progress; block loot tables as dropped item entities with pickup,
   physics and stack merging; 36-slot inventory + hotbar, 2x2 and 3x3 crafting (data-pack recipes), furnaces,
   chests/barrels/shulker boxes, creative inventory, offhand/armour slots in the inventory screen.
+- **World persistence** (`src/client/GameSave.cpp`, `src/core/SaveStream.hpp`): one versioned binary save per world
+  (`saves/<name>/level.dat`) holding the seed, world/game time, spawn, player position/rotation/motion, health,
+  hunger, air, fire, inventory/hotbar/crafting/ender chest, player-made block edits (overlaid on regenerated
+  terrain), container contents, mobs, ported entities, dropped items and arrows. Saves on leaving a world, on F6
+  and from the pause menu; a world with an existing save is loaded automatically when started (`--world <name>`).
 - **World rendering**: chunk meshing with sky/block light and AO, sun/moon/clouds, biome colours, animated atlas
   tiles, first-person hand and real 3D held block models, dropped items as spinning 3D block models or flat item
   sprites, mob models with per-mob animations, vanilla-style HUD and screens.
@@ -157,7 +163,7 @@ E creative inventory (every item, vanilla order) · T skip time ·
   End dimensions and their mobs/bosses, villagers/trading/raids, enchanting/brewing/potions beyond the ported
   effect instances, boats/minecarts, most remaining passive mobs (wolf, cat, horse, dolphin, turtle, panda...),
   shulker/phantom/ravager/blaze/ghast/zombie pigman/endermite/... , sounds and particles.
-- No saving/loading of worlds, no multiplayer/networking.
+- No multiplayer/networking. World saving is single-player and stores player edits rather than whole chunks.
 - Pack JSON models (`blockstates/` + `models/`: parents, texture variables, element/face uv, uv rotation, element
   rotation with rescale, cullface, tintindex, shade, variant x/y rotation, multipart) are used for the newer blocks:
   bamboo, berries, coral, sea pickles, slabs, the spawner and every vanilla block state that structures use

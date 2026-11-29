@@ -35,6 +35,13 @@ const std::vector<std::pair<int, int>>& sortedOffsets(int radius) {
 
 }  // namespace
 
+namespace {
+int decode26(int64_t v) {
+    v &= 0x3FFFFFF;
+    return static_cast<int>(v & (1 << 25) ? v | ~static_cast<int64_t>(0x3FFFFFF) : v);
+}
+}  // namespace
+
 World::World(int64_t seed) : seed_(seed), generator_(seed) {}
 
 const Chunk* World::getChunk(int cx, int cz) const {
@@ -63,6 +70,11 @@ bool World::setBlock(int x, int y, int z, BlockId id) {
 
     if (!inDecoration_) {
         changes_.push_back({x, y, z});
+        const int64_t key = editKey({x, y, z});
+        if (edits_.emplace(key, static_cast<uint16_t>(id)).second)
+            editsByChunk_[static_cast<int64_t>(cx) | (static_cast<int64_t>(cz) << 32)].push_back(key);
+        else
+            edits_[key] = static_cast<uint16_t>(id);
         auto mark = [&](int dx, int dz) {
             const ChunkPos p{cx + dx, cz + dz};
             if (std::find(edited_.begin(), edited_.end(), p) == edited_.end()) edited_.push_back(p);
@@ -120,11 +132,57 @@ Chunk& World::generateBase(int cx, int cz) {
     return ref;
 }
 
+void World::applyEdits(Chunk& c, int cx, int cz) const {
+    const int64_t ck = static_cast<int64_t>(cx) | (static_cast<int64_t>(cz) << 32);
+    auto it = editsByChunk_.find(ck);
+    if (it == editsByChunk_.end()) return;
+    for (int64_t key : it->second) {
+        auto e = edits_.find(key);
+        if (e == edits_.end()) continue;
+        const int x = decode26(key >> 38);
+        const int z = decode26(key >> 12);
+        const int y = static_cast<int>(key & 0xFFF);
+        if (y >= 0 && y < kChunkHeight) c.set(x & 15, y, z & 15, static_cast<BlockId>(e->second));
+    }
+}
+
 void World::decorate(int cx, int cz) {
     inDecoration_ = true;
     gen::decorateChunk(*this, seed_, cx, cz);
     inDecoration_ = false;
-    getChunk(cx, cz)->status = Chunk::Status::Decorated;
+    Chunk& c = *getChunk(cx, cz);
+    applyEdits(c, cx, cz);  // player edits win over generated/decorated blocks
+    c.status = Chunk::Status::Decorated;
+}
+
+std::vector<World::BlockEdit> World::edits() const {
+    std::vector<BlockEdit> out;
+    out.reserve(edits_.size());
+    for (const auto& [key, id] : edits_) {
+        out.push_back({decode26(key >> 38), static_cast<int>(key & 0xFFF), decode26(key >> 12), static_cast<BlockId>(id)});
+    }
+    return out;
+}
+
+void World::setEdits(const std::vector<BlockEdit>& e) {
+    edits_.clear();
+    editsByChunk_.clear();
+    for (const BlockEdit& b : e) {
+        if (b.y < 0 || b.y >= kChunkHeight) continue;
+        const int64_t key = editKey({b.x, b.y, b.z});
+        edits_[key] = static_cast<uint16_t>(b.id);
+        editsByChunk_[static_cast<int64_t>(b.x >> 4) | (static_cast<int64_t>(b.z >> 4) << 32)].push_back(key);
+    }
+    for (auto& [pos, chunk] : chunks_) {
+        applyEdits(*chunk, pos.x, pos.z);
+        // the renderer meshed these chunks before the edits were loaded: force a rebuild
+        if (std::find(edited_.begin(), edited_.end(), pos) == edited_.end()) edited_.push_back(pos);
+    }
+}
+
+void World::clearEdits() {
+    edits_.clear();
+    editsByChunk_.clear();
 }
 
 bool World::isFinal(int cx, int cz) const {
