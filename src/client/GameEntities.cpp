@@ -5,6 +5,7 @@
 
 #include "client/Game.hpp"
 #include "client/MobRenderer.hpp"
+#include "entity/projectile/EvokerFangsEntity.hpp"
 #include "entity/monster/HuskEntity.hpp"
 #include "entity/monster/SlimeEntity.hpp"
 #include "entity/monster/EndermanEntity.hpp"
@@ -268,7 +269,14 @@ void Game::drawEntities(float alpha) {
         const int bx = math::floorInt(e.posX), bz = math::floorInt(e.posZ), by = math::floorInt(e.posY + 1.0);
         const bool sky = by >= world_->surfaceHeight(bx, bz) - 1;
         const float light = sky ? 0.25f + 0.75f * sky_.daylight : 0.35f;
-        if (e.getType().name == "potion" || e.getType().name == "evoker_fangs") continue;  // no models yet
+        if (e.getType().name == "potion") continue;  // no model yet
+        if (e.getType().name == "evoker_fangs") {
+            if (const auto* f = dynamic_cast<const entity::EvokerFangsEntity*>(&e)) {
+                const double x = e.prevPosX + (e.posX - e.prevPosX) * alpha, y = e.prevPosY + (e.posY - e.prevPosY) * alpha, z = e.prevPosZ + (e.posZ - e.prevPosZ) * alpha;
+                drawEvokerFangs(x, y, z, e.prevRotationYaw + (e.rotationYaw - e.prevRotationYaw) * alpha, f->getAnimationProgress(alpha), light);
+            }
+            continue;
+        }
         if (e.getType().name == "arrow") {
             const double x = e.prevPosX + (e.posX - e.prevPosX) * alpha, y = e.prevPosY + (e.posY - e.prevPosY) * alpha, z = e.prevPosZ + (e.posZ - e.prevPosZ) * alpha;
             drawArrow(x, y, z, e.prevRotationYaw + (e.rotationYaw - e.prevRotationYaw) * alpha, e.prevRotationPitch + (e.rotationPitch - e.prevRotationPitch) * alpha, light);

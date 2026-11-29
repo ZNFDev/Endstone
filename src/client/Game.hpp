@@ -64,6 +64,7 @@ struct GameConfig {
     float testMobDist = 4.5f;     // dev: distance of the --test-mob subject
     bool testMobs = false;        // dev: one of each animal in front of the player
     bool testDrops = false;       // dev: dropped item entities of blocks and flat items in front of the player
+    bool testFangs = false;       // dev: evoker fangs biting in front of the player
     std::string holdItem;         // dev: put this item in the selected hotbar slot (hand rendering screenshots)
 };
 

@@ -2,9 +2,12 @@
 
 Model bugs seen in the `--test-hostile` lineup (client/MobRenderer.cpp):
 1. Vindicator and pillager legs look wrong (IllagerModel legs: box (-2,0,-2,4,12,4) UV (0,22), rp (-2,12,0) / (2,12,0), left leg mirrored, swing = cos(limbSwing*0.6662)*1.4*amt*0.5). Not diagnosed yet.
-2. Evoker fangs and thrown potions are not drawn at all.
+2. Thrown potions are not drawn yet (the `potion` entity has no model). Evoker fangs now render with the ported
+   EvokerFangsModel and the vanilla rise/bite animation (`--test-fangs`).
 
 Fixed in this pass:
+- Evoker fangs: ported EvokerFangsRenderer/Model (base + two jaws, rise animation, ground-transform scale), fixed the
+  spawn height (air above a solid floor -> y + 1) and added `--test-fangs` for QA.
 - Enderman face: the jaw now copies the head's rotation point every frame (EndermanModel.setRotationAngles), and mob
   passes run under an alpha-test shader (alphaFunc GREATER 0.1) so the jaw's transparent texels no longer punch a hole
   through the lower face. `--test-mob enderman --mob-dist 2.2` is the QA shot.

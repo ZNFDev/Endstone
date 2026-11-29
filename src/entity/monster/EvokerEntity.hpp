@@ -82,7 +82,9 @@ protected:
             for (;;) {
                 const BlockPos down{p.x, p.y - 1, p.z};
                 if (blockInfo(evoker.world->getBlock(down.x, down.y, down.z)).collidable) {
-                    if (!isAir(evoker.world->getBlock(p.x, p.y, p.z)) && blockInfo(evoker.world->getBlock(p.x, p.y, p.z)).collidable) extra = 1.0;
+                    // EvokerEntity.AttackSpellGoal: air above a solid floor -> y + 1; solid -> step up, y - 1
+                    if (isAir(evoker.world->getBlock(p.x, p.y, p.z))) extra = 1.0;
+                    else { ++p.y; extra = -1.0; }
                     ok = true;
                     break;
                 }

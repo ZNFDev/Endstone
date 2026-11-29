@@ -14,6 +14,8 @@ void drawMob(const entity::Mob& m, float alpha, float brightness);
 
 // ArrowRenderer (inside BeginMode3D); yaw / pitch in degrees
 void drawArrow(double x, double y, double z, float yaw, float pitch, float brightness);
+// EvokerFangsRenderer: the animated bone jaws rising from the ground (progress 0..1).
+void drawEvokerFangs(double x, double y, double z, float yawDeg, float progress, float brightness);
 
 // First-person right arm for an empty hand (inside BeginMode3D with the camera at the origin looking down -z)
 void drawFirstPersonArm(float swingProgress, float equipProgress, float brightness);

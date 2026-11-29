@@ -20,6 +20,7 @@
 #include "world/Fluids.hpp"
 #include "core/MathHelper.hpp"
 #include "entity/monster/IllusionerEntity.hpp"
+#include "entity/projectile/EvokerFangsEntity.hpp"
 #include "potion/Effects.hpp"
 
 namespace mc::client {
@@ -855,6 +856,20 @@ void Game::playLoop() {
                         il->addPotionEffect(potion::EffectInstance(potion::Effects::INVISIBILITY, 1200));
                         il->moveMirrorCopies();
                     }
+        }
+        if (frame == 2 && cfg_.testFangs) {  // dev: evoker fangs at several bite stages (--test-fangs)
+            const double yaw = player_.yaw * math::kPi / 180.0;
+            const double fx = -std::sin(yaw), fz = std::cos(yaw), rx = -fz, rz = fx;
+            const int py = math::floorInt(player_.y);
+            for (int dx = -4; dx <= 4; ++dx) for (int dz = 0; dz <= 7; ++dz) {
+                const int bx = math::floorInt(player_.x + fx * dz + rx * dx), bz = math::floorInt(player_.z + fz * dz + rz * dx);
+                world_->setBlock(bx, py - 1, bz, findBlock("stone"));
+                for (int dy = 0; dy < 5; ++dy) world_->setBlock(bx, py + dy, bz, BlockId::Air);
+            }
+            for (int i = 0; i < 3; ++i) {
+                const double side = (i - 1) * 1.6, ahead = 3.0 + i * 0.6;
+                entities_.push_back(std::make_unique<entity::EvokerFangsEntity>(world_.get(), player_.x + fx * ahead + rx * side, py + 1, player_.z + fz * ahead + rz * side, 0.0f, 0, nullptr));
+            }
         }
         if (frame == 2 && cfg_.testDrops) {  // dev: dropped item entities (--test-drops)
             const double yaw = player_.yaw * math::kPi / 180.0;

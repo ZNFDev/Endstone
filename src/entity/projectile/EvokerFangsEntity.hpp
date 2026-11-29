@@ -29,6 +29,12 @@ public:
         }
     }
     LivingEntity* getCaster() const { return caster_; }
+    // EvokerFangsEntity.getAnimationProgress: 0 during the warmup, then 0..1 over the 20-tick bite
+    float getAnimationProgress(float partialTicks) const {
+        if (warmupDelayTicks_ >= 0) return 0.0f;
+        const int i = lifeTicks_ - 2;
+        return i <= 0 ? 1.0f : 1.0f - (static_cast<float>(i) - partialTicks) / 20.0f;
+    }
 
 private:
     void damage(LivingEntity& e) {

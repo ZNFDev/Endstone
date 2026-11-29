@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <vector>
 
@@ -454,7 +456,7 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
             texH = 64.0f;
             const float rArm = std::cos(swing * 0.6662f + kPi) * 2.0f * swingAmt * 0.5f;
             const float lArm = std::cos(swing * 0.6662f) * 2.0f * swingAmt * 0.5f;
-            const float rLeg = std::cos(swing * 0.6662f) * 1.4f * swingAmt * 0.5f + kPi / 5.0f;
+            const float rLeg = std::cos(swing * 0.6662f) * 1.4f * swingAmt + kPi / 5.0f;  // VexModel extends BipedModel
             const float zb = std::cos(ageT * 0.09f) * 0.05f + 0.05f;
             parts.push_back({{{-4, -8, -4, 8, 8, 8, 0, 0}}, {0, 0, 0}, {headPitch, headYaw, 0}, {}});
             parts.push_back({{{-4, 0, -2, 8, 12, 4, 16, 16}}, {0, 0, 0}, {0, 0, 0}, {}});
@@ -582,6 +584,40 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
     }
     rlDrawRenderBatchActive();
     EndShaderMode();
+    rlEnableBackfaceCulling();
+}
+
+// EvokerFangsRenderer.doRender: the bone jaws rise out of the ground over the 20-tick bite animation
+void drawEvokerFangs(double x, double y, double z, float yawDeg, float progress, float brightness) {
+    if (progress <= 0.0f) return;
+    float sc = 2.0f;
+    if (progress > 0.9f) sc = 2.0f * (1.0f - progress) / 0.1f;
+    float f = std::min(1.0f, progress * 2.0f);
+    f = 1.0f - f * f * f;
+    const float rise = (progress + std::sin(progress * 2.7f)) * 0.6f * 12.0f;
+    const float jawY = 24.0f - rise;
+    std::vector<Part> parts;
+    parts.push_back({{{0, 0, 0, 10, 12, 10, 0, 0}}, {-5, jawY, -5}, {0, 0, 0}});
+    parts.push_back({{{0, 0, 0, 4, 14, 8, 40, 0}}, {1.5f, jawY, -4}, {0, 0, kPi - f * 0.35f * kPi}});
+    parts.push_back({{{0, 0, 0, 4, 14, 8, 40, 0}}, {-1.5f, jawY, 4}, {0, kPi, kPi + f * 0.35f * kPi}});
+    // model.render(0.03125) = 0.5/16; Drawer divides model pixels by 16
+    Mat M = T(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) * R((90.0f - yawDeg) * kPi / 180.0f, 1) * S(-sc, -sc, sc) * T(0, -0.626f, 0) * S(0.5f, 0.5f, 0.5f);
+    static const V3 L0 = [] { V3 v{0.2f, 1.0f, -0.7f}; const float l = std::sqrt(0.04f + 1 + 0.49f); for (float& c : v) c /= l; return v; }();
+    static const V3 L1 = [] { V3 v{-0.2f, 1.0f, 0.7f}; const float l = std::sqrt(0.04f + 1 + 0.49f); for (float& c : v) c /= l; return v; }();
+    const unsigned char b = static_cast<unsigned char>(std::clamp(brightness, 0.0f, 1.0f) * 255);
+    Drawer d{64, 32, {b, b, b, 255}, L0, L1, 255};
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    if (!g_shader.id) g_shader = LoadShaderFromMemory(kMobVs, kMobFs);
+    BeginShaderMode(g_shader);
+    rlSetTexture(tex("illager/evoker_fangs").id);
+    rlBegin(RL_QUADS);
+    if (std::getenv("MC_FANG_DEBUG")) { V3 q = M.point({0.0f, jawY / 16.0f, 0.0f}); std::fprintf(stderr, "fang vertex %.3f %.3f %.3f sc %.2f\n", q[0], q[1], q[2], sc); }
+    for (const Part& p : parts) d.part(M, p);
+    rlEnd();
+    rlSetTexture(0);
+    EndShaderMode();
+    rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();
 }
 

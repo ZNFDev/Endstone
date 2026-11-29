@@ -13,6 +13,7 @@ shader and meshes; everything else is plain C++ with no other dependencies.
 | ![Inventory](screenshots/screenshot_inventory.png) | ![Fluids](screenshots/screenshot_fluids.png) |
 | ![Illusioner](screenshots/mob_illusioner.png) | ![Dropped items](screenshots/drops3.png) |
 | ![Held block](screenshots/hand_block.png) | ![Vex](screenshots/mob_vex5.png) |
+| ![Enderman](screenshots/mob_enderman.png) | ![Evoker fangs](screenshots/fangs.png) |
 
 ## Resource pack + data pack
 The game loads real Minecraft textures at runtime. Unzip your `mc_assets.zip` so that `textures/` sits at
