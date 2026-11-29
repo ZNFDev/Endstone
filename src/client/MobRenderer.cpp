@@ -1,0 +1,658 @@
+// LivingRenderer + PigModel / CowModel / SheepModel (+ SheepWoolModel layer) / ChickenModel, drawn with rlgl.
+#include "client/MobRenderer.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <vector>
+
+#include <rlgl.h>
+
+namespace mc::client {
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+using V3 = std::array<float, 3>;
+
+struct Mat {
+    float m[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    Mat operator*(const Mat& b) const {
+        Mat r;
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 4; ++j) {
+                float s = j == 3 ? m[i][3] : 0.0f;
+                for (int k = 0; k < 3; ++k) s += m[i][k] * b.m[k][j];
+                r.m[i][j] = s;
+            }
+        return r;
+    }
+    V3 point(const V3& p) const {
+        V3 r;
+        for (int i = 0; i < 3; ++i) r[i] = m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3];
+        return r;
+    }
+    V3 dir(const V3& p) const {
+        V3 r;
+        for (int i = 0; i < 3; ++i) r[i] = m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2];
+        const float l = std::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+        for (float& c : r) c /= l > 1e-6f ? l : 1.0f;
+        return r;
+    }
+};
+Mat T(float x, float y, float z) { Mat r; r.m[0][3] = x; r.m[1][3] = y; r.m[2][3] = z; return r; }
+Mat S(float x, float y, float z) { Mat r; r.m[0][0] = x; r.m[1][1] = y; r.m[2][2] = z; return r; }
+Mat R(float rad, int axis) {
+    const float c = std::cos(rad), s = std::sin(rad);
+    Mat r;
+    const int i = (axis + 1) % 3, j = (axis + 2) % 3;
+    r.m[i][i] = c; r.m[i][j] = -s; r.m[j][i] = s; r.m[j][j] = c;
+    return r;
+}
+
+struct Box { float x, y, z; int dx, dy, dz; int u, v; float delta = 0; bool mirror = false; };
+struct Part {
+    std::vector<Box> boxes;
+    V3 rp{0, 0, 0}, angle{0, 0, 0};
+    std::vector<Part> children;
+};
+
+struct Drawer {
+    float texW, texH;
+    Color base;
+    V3 l0, l1;
+    unsigned char alpha = 255;
+    void box(const Mat& M, const Box& b) {
+        // ModelBox: a mirrored box swaps its x extent (and flips the u of every face)
+        const float xa = b.x - b.delta, xb = b.x + b.dx + b.delta;
+        const float x0 = b.mirror ? xb : xa, y0 = b.y - b.delta, z0 = b.z - b.delta;
+        const float x1 = b.mirror ? xa : xb, y1 = b.y + b.dy + b.delta, z1 = b.z + b.dz + b.delta;
+        const V3 v[8] = {{x0, y0, z0}, {x1, y0, z0}, {x1, y1, z0}, {x0, y1, z0}, {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}};
+        const int u = b.u, w = b.v, dx = b.dx, dy = b.dy, dz = b.dz;
+        struct F { int vi[4]; int u1, v1, u2, v2; V3 n; };
+        const F faces[6] = {  // ModelBox quads
+            {{5, 1, 2, 6}, u + dz + dx, w + dz, u + dz + dx + dz, w + dz + dy, {1, 0, 0}},
+            {{0, 4, 7, 3}, u, w + dz, u + dz, w + dz + dy, {-1, 0, 0}},
+            {{5, 4, 0, 1}, u + dz, w, u + dz + dx, w + dz, {0, -1, 0}},
+            {{2, 3, 7, 6}, u + dz + dx, w + dz, u + dz + dx + dx, w, {0, 1, 0}},
+            {{1, 0, 3, 2}, u + dz, w + dz, u + dz + dx, w + dz + dy, {0, 0, -1}},
+            {{4, 5, 6, 7}, u + dz + dx + dz, w + dz, u + dz + dx + dz + dx, w + dz + dy, {0, 0, 1}},
+        };
+        for (const F& f : faces) {
+            const V3 n = M.dir(b.mirror ? V3{-f.n[0], f.n[1], f.n[2]} : f.n);
+            const float light = std::min(1.0f, 0.4f + 0.6f * (std::max(0.0f, n[0] * l0[0] + n[1] * l0[1] + n[2] * l0[2]) +
+                                                              std::max(0.0f, n[0] * l1[0] + n[1] * l1[1] + n[2] * l1[2])));
+            rlColor4ub(static_cast<unsigned char>(base.r * light), static_cast<unsigned char>(base.g * light), static_cast<unsigned char>(base.b * light), alpha);
+            const float us[4] = {float(b.mirror ? f.u1 : f.u2), float(b.mirror ? f.u2 : f.u1), float(b.mirror ? f.u2 : f.u1), float(b.mirror ? f.u1 : f.u2)}, vs[4] = {float(f.v1), float(f.v1), float(f.v2), float(f.v2)};
+            for (int i = 0; i < 4; ++i) {
+                const V3& p = v[f.vi[i]];
+                const V3 q = M.point({p[0] / 16.0f, p[1] / 16.0f, p[2] / 16.0f});
+                rlTexCoord2f(us[i] / texW, vs[i] / texH);
+                rlVertex3f(q[0], q[1], q[2]);
+            }
+        }
+    }
+    void part(const Mat& M, const Part& p) {
+        Mat m = M * T(p.rp[0] / 16.0f, p.rp[1] / 16.0f, p.rp[2] / 16.0f);
+        if (p.angle[2] != 0) m = m * R(p.angle[2], 2);
+        if (p.angle[1] != 0) m = m * R(p.angle[1], 1);
+        if (p.angle[0] != 0) m = m * R(p.angle[0], 0);
+        for (const Box& b : p.boxes) box(m, b);
+        for (const Part& c : p.children) part(m, c);
+    }
+};
+
+std::map<std::string, Texture2D> g_tex;
+std::string g_root;
+
+Texture2D tex(const std::string& name) {
+    auto it = g_tex.find(name);
+    if (it != g_tex.end()) return it->second;
+    Texture2D t = LoadTexture((g_root + "textures/entity/" + name + ".png").c_str());
+    SetTextureFilter(t, TEXTURE_FILTER_POINT);
+    return g_tex[name] = t;
+}
+
+// DyeColor.colorComponentValues for fleece
+Color fleece(const std::string& c) {
+    static const std::map<std::string, int> kColors = {{"white", 16383998}, {"black", 1908001}, {"gray", 4673362},
+                                                       {"light_gray", 10329495}, {"brown", 8606770}, {"pink", 15961002}};
+    const auto it = kColors.find(c);
+    const int v = it == kColors.end() ? 16383998 : it->second;
+    return {static_cast<unsigned char>(v >> 16), static_cast<unsigned char>(v >> 8), static_cast<unsigned char>(v), 255};
+}
+
+// QuadrupedModel legs (height h): front/back pairs swinging in opposite phase
+void legs(std::vector<Part>& out, int h, float sw, float amt, float delta = 0, int legH = -1) {
+    const int lh = legH < 0 ? h : legH;
+    const float a = std::cos(sw * 0.6662f) * 1.4f * amt, b = std::cos(sw * 0.6662f + kPi) * 1.4f * amt;
+    const float y = static_cast<float>(24 - h);
+    out.push_back({{{-2, 0, -2, 4, lh, 4, 0, 16, delta}}, {-3, y, 7}, {a, 0, 0}});
+    out.push_back({{{-2, 0, -2, 4, lh, 4, 0, 16, delta}}, {3, y, 7}, {b, 0, 0}});
+    out.push_back({{{-2, 0, -2, 4, lh, 4, 0, 16, delta}}, {-3, y, -5}, {b, 0, 0}});
+    out.push_back({{{-2, 0, -2, 4, lh, 4, 0, 16, delta}}, {3, y, -5}, {a, 0, 0}});
+}
+
+// BipedModel.setRotationAngles + the zombie / skeleton arm poses. armMode: 0 swing, 1 zombie (arms out), 2 skeleton drawing a bow
+struct BipedArgs { float headPitch, headYaw, swing, swingAmt, age, attack; bool aggressive; int armMode; };
+void biped(std::vector<Part>& out, bool skeleton, const BipedArgs& a) {
+    float rX = std::cos(a.swing * 0.6662f + kPi) * 2.0f * a.swingAmt * 0.5f, lX = std::cos(a.swing * 0.6662f) * 2.0f * a.swingAmt * 0.5f;
+    float rY = 0, lY = 0;
+    const float rLeg = std::cos(a.swing * 0.6662f) * 1.4f * a.swingAmt, lLeg = std::cos(a.swing * 0.6662f + kPi) * 1.4f * a.swingAmt;
+    if (a.armMode == 1) {  // AbstractZombieModel.setRotationAngles
+        const float f = std::sin(a.attack * kPi), f1 = std::sin((1.0f - (1.0f - a.attack) * (1.0f - a.attack)) * kPi);
+        rY = -(0.1f - f * 0.6f);
+        lY = 0.1f - f * 0.6f;
+        rX = lX = -kPi / (a.aggressive ? 1.5f : 2.25f) + f * 1.2f - f1 * 0.4f;
+    } else if (a.armMode == 2) {  // ArmPose.BOW_AND_ARROW
+        rY = -0.1f + a.headYaw;
+        lY = 0.1f + a.headYaw + 0.4f;
+        rX = lX = -kPi / 2 + a.headPitch;
+    }
+    const float zb = std::cos(a.age * 0.09f) * 0.05f + 0.05f, xb = std::sin(a.age * 0.067f) * 0.05f;
+    rX += xb; lX -= xb;
+    out.push_back({{{-4, -8, -4, 8, 8, 8, 0, 0}}, {0, 0, 0}, {a.headPitch, a.headYaw, 0}});
+    out.push_back({{{-4, 0, -2, 8, 12, 4, 16, 16}}, {0, 0, 0}, {0, 0, 0}});
+    if (skeleton) {
+        out.push_back({{{-1, -2, -2, 2, 12, 2, 40, 16}}, {-5, 2, 0}, {rX, rY, zb}});
+        out.push_back({{{-1, -2, -2, 2, 12, 2, 40, 16, 0, true}}, {5, 2, 0}, {lX, lY, -zb}});
+        out.push_back({{{-1, 0, -2, 2, 12, 2, 0, 16}}, {-2, 12, 0}, {rLeg, 0, 0}});
+        out.push_back({{{-1, 0, -2, 2, 12, 2, 0, 16, 0, true}}, {2, 12, 0}, {lLeg, 0, 0}});
+    } else {
+        out.push_back({{{-3, -2, -2, 4, 12, 4, 40, 16}}, {-5, 2, 0}, {rX, rY, zb}});
+        out.push_back({{{-1, -2, -2, 4, 12, 4, 40, 16, 0, true}}, {5, 2, 0}, {lX, lY, -zb}});
+        out.push_back({{{-2, 0, -2, 4, 12, 4, 0, 16}}, {-1.9f, 12, 0}, {rLeg, 0, 0}});
+        out.push_back({{{-2, 0, -2, 4, 12, 4, 0, 16, 0, true}}, {1.9f, 12, 0}, {lLeg, 0, 0}});
+    }
+}
+
+// SpiderModel: head, neck, abdomen and eight legs
+void spider(std::vector<Part>& out, float headPitch, float headYaw, float sw, float amt) {
+    out.push_back({{{-4, -4, -8, 8, 8, 8, 32, 4}}, {0, 15, -3}, {headPitch, headYaw, 0}});
+    out.push_back({{{-3, -3, -3, 6, 6, 6, 0, 0}}, {0, 15, 0}, {0, 0, 0}});
+    out.push_back({{{-5, -4, -6, 10, 8, 12, 0, 12}}, {0, 15, 9}, {0, 0, 0}});
+    const float f = kPi / 4, f1 = kPi / 8;
+    const float zr[8] = {-f, f, -f * 0.74f, f * 0.74f, -f * 0.74f, f * 0.74f, -f, f};
+    const float yr[8] = {f1 * 2, -f1 * 2, f1, -f1, -f1, f1, -f1 * 2, f1 * 2};
+    const float rz[8] = {2, 2, 1, 1, 0, 0, -1, -1};
+    const float sy[4] = {-(std::cos(sw * 1.3324f) * 0.4f) * amt, -(std::cos(sw * 1.3324f + kPi) * 0.4f) * amt,
+                         -(std::cos(sw * 1.3324f + kPi / 2) * 0.4f) * amt, -(std::cos(sw * 1.3324f + kPi * 1.5f) * 0.4f) * amt};
+    const float sz[4] = {std::fabs(std::sin(sw * 0.6662f) * 0.4f) * amt, std::fabs(std::sin(sw * 0.6662f + kPi) * 0.4f) * amt,
+                         std::fabs(std::sin(sw * 0.6662f + kPi / 2) * 0.4f) * amt, std::fabs(std::sin(sw * 0.6662f + kPi * 1.5f) * 0.4f) * amt};
+    for (int i = 0; i < 8; ++i) {
+        const bool left = i & 1;
+        const float sgn = left ? -1.0f : 1.0f;
+        const Box leg = left ? Box{-1, -1, -1, 16, 2, 2, 18, 0} : Box{-15, -1, -1, 16, 2, 2, 18, 0};
+        out.push_back({{leg}, {left ? 4.0f : -4.0f, 15, rz[i]}, {0, yr[i] + sgn * sy[i / 2], zr[i] + sgn * sz[i / 2]}});
+    }
+}
+
+}  // namespace
+
+void loadMobTextures(const std::string& assetsRoot) {
+    g_root = assetsRoot;
+    if (!g_root.empty() && g_root.back() != '/') g_root += '/';
+}
+
+void unloadMobTextures() {
+    for (auto& [n, t] : g_tex) UnloadTexture(t);
+    g_tex.clear();
+}
+
+void drawMob(const entity::Mob& m, float alpha, float brightness) {
+    using entity::MobType;
+    const double x = m.prevX + (m.x - m.prevX) * alpha, y = m.prevY + (m.y - m.prevY) * alpha, z = m.prevZ + (m.z - m.prevZ) * alpha;
+    auto lerpAngle = [&](float a, float b) {
+        float d = std::fmod(b - a, 360.0f);
+        if (d >= 180) d -= 360;
+        if (d < -180) d += 360;
+        return a + d * alpha;
+    };
+    const float body = lerpAngle(m.prevBodyYaw, m.bodyYaw), head = lerpAngle(m.prevHeadYaw, m.headYaw);
+    const float swingAmt = std::min(1.0f, m.prevLimbSwingAmount + (m.limbSwingAmount - m.prevLimbSwingAmount) * alpha);
+    const float swing = m.limbSwing - m.limbSwingAmount * (1.0f - alpha);
+    const float headYaw = (head - body) * kPi / 180.0f, headPitch = m.pitch * kPi / 180.0f;
+
+    // LivingRenderer.doRender: translate, applyRotations (rotate(180 - yaw), death roll, per-mob extras),
+    // scale(-1, -1, 1), preRenderCallback, translate(0, -1.501, 0)
+    const float ageT = m.age + alpha;
+    Mat M = T(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+    if (m.type == MobType::Squid) M = M * T(0, 0.5f, 0);
+    if (m.type == MobType::Bat && !m.hanging) M = M * T(0, std::cos(ageT * 0.3f) * 0.1f, 0);
+    M = M * R((180.0f - body) * kPi / 180.0f, 1);
+    if (m.deathTime > 0) {
+        const float f = std::min(1.0f, std::sqrt((m.deathTime + alpha - 1.0f) / 20.0f * 1.6f));
+        M = M * R(f * 90.0f * kPi / 180.0f, 2);
+    }
+    if (m.type == MobType::Squid) M = M * T(0, -1.2f, 0);
+    if (m.type == MobType::Cod || m.type == MobType::Salmon) {  // CodRenderer / SalmonRenderer: wiggle, flop on land
+        M = M * R(4.3f * std::sin(0.6f * ageT) * kPi / 180.0f, 1);
+        if (m.type == MobType::Salmon) M = M * T(0, 0, -0.4f);
+        if (!m.inWater) M = M * T(m.type == MobType::Salmon ? 0.2f : 0.1f, 0.1f, m.type == MobType::Salmon ? 0.0f : -0.1f) * R(kPi / 2, 2);
+    }
+    M = M * S(-1, -1, 1);
+    if (m.type == MobType::Bat) M = M * S(0.35f, 0.35f, 0.35f);
+    if (m.type == MobType::Vex) M = M * S(0.4f, 0.4f, 0.4f);  // VexRenderer.preRenderCallback
+    if (m.type == MobType::Bat && m.hanging) M = M * T(0, 1.0f, 0) * R(kPi, 0);  // BatModel (hanging): upside down, wings folded
+    float swell = 0;
+    if (m.type == MobType::Slime) {  // SlimeRenderer.preRenderCallback: squash and stretch
+        const float sz = float(m.slimeSize);
+        const float f2 = (m.prevSquish + (m.squish - m.prevSquish) * alpha) / (sz * 0.5f + 1.0f), f3 = 1.0f / (f2 + 1.0f);
+        M = M * S(0.999f, 0.999f, 0.999f) * T(0, 0.001f, 0) * S(f3 * sz, 1.0f / f3 * sz, f3 * sz);
+    }
+    if (m.type == MobType::Creeper) {  // CreeperRenderer.getScale: swell wobble and grow
+        swell = (m.prevFuse + (m.fuse - m.prevFuse) * alpha) / 28.0f;
+        float f = swell;
+        const float f1 = 1.0f + std::sin(f * 100.0f) * f * 0.01f;
+        f = std::clamp(f, 0.0f, 1.0f);
+        f *= f; f *= f;
+        M = M * S((1.0f + f * 0.4f) * f1, (1.0f + f * 0.1f) / f1, (1.0f + f * 0.4f) * f1);
+    }
+    if (m.type == MobType::Husk) M = M * S(1.0625f, 1.0625f, 1.0625f);
+    if (m.type == MobType::WitherSkeleton) M = M * S(1.2f, 1.2f, 1.2f);
+    if (m.child) M = M * S(0.5f, 0.5f, 0.5f);  // AgeableModel: babies are half-size models
+    M = M * T(0, -1.501f, 0);
+    if (m.type == MobType::Rabbit) M = M * S(0.6f, 0.6f, 0.6f) * T(0, 1.0f, 0);  // RabbitModel.render (adult)
+    float texW = 64, texH = 32;
+
+    std::vector<Part> parts, wool;
+    std::string texture, overlayTexture, eyesTexture = "spider_eyes";
+    std::vector<Part> overlay;
+    bool eyes = false;
+    switch (m.type) {
+        case MobType::Pig:
+            texture = "pig/pig";
+            parts.push_back({{{-4, -4, -8, 8, 8, 8, 0, 0}, {-2, 0, -9, 4, 3, 1, 16, 16}}, {0, 12, -6}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-5, -10, -7, 10, 16, 8, 28, 8}}, {0, 11, 2}, {kPi / 2, 0, 0}});
+            legs(parts, 6, swing, swingAmt);
+            break;
+        case MobType::Cow:
+        case MobType::Mooshroom:
+            texture = m.type == MobType::Cow ? "cow/cow" : "cow/" + m.color + "_mooshroom";
+            parts.push_back({{{-4, -4, -6, 8, 8, 6, 0, 0}, {-5, -5, -4, 1, 3, 1, 22, 0}, {4, -5, -4, 1, 3, 1, 22, 0}}, {0, 4, -8}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-6, -10, -7, 12, 18, 10, 18, 4}, {-2, 2, -8, 4, 6, 1, 52, 0}}, {0, 5, 2}, {kPi / 2, 0, 0}});
+            legs(parts, 12, swing, swingAmt);
+            break;
+        case MobType::Sheep:
+            texture = "sheep/sheep";
+            parts.push_back({{{-3, -4, -6, 6, 6, 8, 0, 0}}, {0, 6, -8}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-4, -10, -7, 8, 16, 6, 28, 8}}, {0, 5, 2}, {kPi / 2, 0, 0}});
+            legs(parts, 12, swing, swingAmt);
+            if (!m.sheared) {  // SheepWoolLayer
+                wool.push_back({{{-3, -4, -4, 6, 6, 6, 0, 0, 0.6f}}, {0, 6, -8}, {headPitch, headYaw, 0}});
+                wool.push_back({{{-4, -10, -7, 8, 16, 6, 28, 8, 1.75f}}, {0, 5, 2}, {kPi / 2, 0, 0}});
+                legs(wool, 12, swing, swingAmt, 0.5f, 6);
+            }
+            break;
+        case MobType::Rabbit: {
+            texture = "rabbit/" + m.color;
+            const float j = std::sin((m.prevTentacle + (m.tentacle - m.prevTentacle) * alpha) * kPi), d = kPi / 180.0f;
+            parts.push_back({{{-1, 5.5f, -3.7f, 2, 1, 7, 26, 24}}, {3, 17.5f, 3.7f}, {j * 50 * d, 0, 0}});
+            parts.push_back({{{-1, 5.5f, -3.7f, 2, 1, 7, 8, 24}}, {-3, 17.5f, 3.7f}, {j * 50 * d, 0, 0}});
+            parts.push_back({{{-1, 0, 0, 2, 4, 5, 30, 15}}, {3, 17.5f, 3.7f}, {(j * 50 - 21) * d, 0, 0}});
+            parts.push_back({{{-1, 0, 0, 2, 4, 5, 16, 15}}, {-3, 17.5f, 3.7f}, {(j * 50 - 21) * d, 0, 0}});
+            parts.push_back({{{-3, -2, -10, 6, 5, 10, 0, 0}}, {0, 19, 8}, {-0.34906584f, 0, 0}});
+            parts.push_back({{{-1, 0, -1, 2, 7, 2, 8, 15}}, {3, 17, -1}, {(j * -40 - 11) * d, 0, 0}});
+            parts.push_back({{{-1, 0, -1, 2, 7, 2, 0, 15}}, {-3, 17, -1}, {(j * -40 - 11) * d, 0, 0}});
+            parts.push_back({{{-2.5f, -4, -5, 5, 4, 5, 32, 0}, {-0.5f, -2.5f, -5.5f, 1, 1, 1, 32, 9}}, {0, 16, -1}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-2.5f, -9, -1, 2, 5, 1, 52, 0}}, {0, 16, -1}, {headPitch, headYaw - 0.2617994f, 0}});
+            parts.push_back({{{0.5f, -9, -1, 2, 5, 1, 58, 0}}, {0, 16, -1}, {headPitch, headYaw + 0.2617994f, 0}});
+            parts.push_back({{{-1.5f, -1.5f, 0, 3, 3, 2, 52, 6}}, {0, 20, 7}, {-0.3490659f, 0, 0}});
+            break;
+        }
+        case MobType::Squid: {
+            texture = "squid";
+            const float t = m.prevTentacle + (m.tentacle - m.prevTentacle) * alpha;
+            parts.push_back({{{-6, -8, -6, 12, 16, 12, 0, 0}}, {0, 8, 0}});
+            for (int j = 0; j < 8; ++j) {
+                const float a = j * kPi * 2 / 8;
+                parts.push_back({{{-1, 0, -1, 2, 18, 2, 48, 0}}, {std::cos(a) * 5, 15, std::sin(a) * 5}, {t, -a + kPi / 2, 0}});
+            }
+            break;
+        }
+        case MobType::Cod: {
+            texture = "fish/cod";
+            texW = texH = 32;
+            const float tail = -(m.inWater ? 1.0f : 1.5f) * 0.45f * std::sin(0.6f * ageT);
+            parts.push_back({{{-1, -2, 0, 2, 4, 7, 0, 0}}, {0, 22, 0}});
+            parts.push_back({{{-1, -2, -3, 2, 4, 3, 11, 0}}, {0, 22, 0}});
+            parts.push_back({{{-1, -2, -1, 2, 3, 1, 0, 0}}, {0, 22, -3}});
+            parts.push_back({{{-2, 0, -1, 2, 0, 2, 22, 1}}, {-1, 23, 0}, {0, 0, -kPi / 4}});
+            parts.push_back({{{0, 0, -1, 2, 0, 2, 22, 4}}, {1, 23, 0}, {0, 0, kPi / 4}});
+            parts.push_back({{{0, -2, 0, 0, 4, 4, 22, 3}}, {0, 22, 7}, {0, tail, 0}});
+            parts.push_back({{{0, -1, -1, 0, 1, 6, 20, -6}}, {0, 20, 0}});
+            break;
+        }
+        case MobType::Salmon: {
+            texture = "fish/salmon";
+            texW = texH = 32;
+            const float rear = -(m.inWater ? 1.0f : 1.3f) * 0.25f * std::sin((m.inWater ? 1.0f : 1.7f) * 0.6f * ageT);
+            Part front{{{-1.5f, -2.5f, 0, 3, 5, 8, 0, 0}}, {0, 20, 0}};
+            front.children.push_back({{{0, 0, 0, 0, 2, 3, 2, 1}}, {0, -4.5f, 5}});
+            Part back{{{-1.5f, -2.5f, 0, 3, 5, 8, 0, 13}}, {0, 20, 8}, {0, rear, 0}};
+            back.children.push_back({{{0, -2.5f, 0, 0, 5, 6, 20, 10}}, {0, 0, 8}});
+            back.children.push_back({{{0, 0, 0, 0, 2, 4, 0, 2}}, {0, -4.5f, -1}});
+            parts.push_back(front);
+            parts.push_back(back);
+            parts.push_back({{{-1, -2, -3, 2, 4, 3, 22, 0}}, {0, 20, 0}});
+            parts.push_back({{{-2, 0, 0, 2, 0, 2, -4, 0}}, {-1.5f, 21.5f, 0}, {0, 0, -kPi / 4}});
+            parts.push_back({{{0, 0, 0, 2, 0, 2, 0, 0}}, {1.5f, 21.5f, 0}, {0, 0, kPi / 4}});
+            break;
+        }
+        case MobType::Bat: {
+            texture = "bat";
+            texW = texH = 64;
+            const float wing = m.hanging ? kPi * 0.4f : std::cos(ageT * 1.3f) * kPi * 0.25f;
+            parts.push_back({{{-3, -3, -3, 6, 6, 6, 0, 0}, {-4, -6, -2, 3, 4, 1, 24, 0}, {1, -6, -2, 3, 4, 1, 24, 0}}, {0, 0, 0}, {headPitch, headYaw, 0}});
+            Part bodyP{{{-3, 4, -3, 6, 12, 6, 0, 16}, {-5, 16, 0, 10, 6, 1, 0, 34}}, {0, 0, 0}, {kPi / 4 + std::cos(ageT * 0.1f) * 0.15f, 0, 0}};
+            Part right{{{-12, 1, 1.5f, 10, 16, 1, 42, 0}}, {0, 0, 0}, {0, wing, 0}};
+            right.children.push_back({{{-8, 1, 0, 8, 12, 1, 24, 16}}, {-12, 1, 1.5f}, {0, wing * 0.5f, 0}});
+            Part left{{{2, 1, 1.5f, 10, 16, 1, 42, 0}}, {0, 0, 0}, {0, -wing, 0}};
+            left.children.push_back({{{0, 1, 0, 8, 12, 1, 24, 16}}, {12, 1, 1.5f}, {0, -wing * 0.5f, 0}});
+            bodyP.children.push_back(right);
+            bodyP.children.push_back(left);
+            parts.push_back(bodyP);
+            break;
+        }
+        case MobType::Zombie:
+        case MobType::Husk:
+        case MobType::Drowned:
+        case MobType::Stray:
+        case MobType::WitherSkeleton:
+        case MobType::Skeleton: {
+            const bool z = m.type == MobType::Zombie || m.type == MobType::Husk || m.type == MobType::Drowned;
+            texture = m.type == MobType::Zombie ? "zombie/zombie" : m.type == MobType::Husk ? "zombie/husk" : m.type == MobType::Drowned ? "zombie/drowned" : m.type == MobType::Stray ? "skeleton/stray"
+                    : m.type == MobType::WitherSkeleton ? "skeleton/wither_skeleton" : "skeleton/skeleton";
+            texH = z ? 64.0f : 32.0f;
+            const float prog = m.swingProgress > 0 ? 1.0f - m.swingProgress : 0.0f;
+            biped(parts, !z, {headPitch, headYaw, swing, swingAmt, ageT, prog, m.aggressive, z ? 1 : (m.aggressive ? 2 : 0)});
+            if (m.type == MobType::Drowned) {  // DrownedOuterLayer
+                overlay = parts;
+                for (Part& p : overlay) for (Box& b : p.boxes) b.delta += 0.5f;
+                overlayTexture = "zombie/drowned_outer_layer";
+            }
+            if (m.type == MobType::Stray) {  // StrayClothingLayer: the same model inflated by 0.25 with the overlay texture
+                overlay = parts;
+                for (Part& p : overlay) for (Box& b : p.boxes) b.delta += 0.25f;
+                overlayTexture = "skeleton/stray_overlay";
+            }
+            break;
+        }
+        case MobType::Vindicator:
+        case MobType::Evoker:
+        case MobType::Pillager:
+        case MobType::Illusioner: {  // IllagerModel
+            texture = m.type == MobType::Vindicator ? "illager/vindicator" : m.type == MobType::Evoker ? "illager/evoker"
+                    : m.type == MobType::Illusioner ? "illager/illusioner" : "illager/pillager";
+            texH = 64.0f;
+            const float lLeg = std::cos(swing * 0.6662f + kPi) * 1.4f * swingAmt * 0.5f, rLeg = std::cos(swing * 0.6662f) * 1.4f * swingAmt * 0.5f;
+            Part nose{{{-1, -1, -6, 2, 4, 2, 24, 0}}, {0, -2, 0}, {0, 0, 0}, {}};
+            parts.push_back({{{-4, -10, -4, 8, 10, 8, 0, 0}}, {0, 0, 0}, {headPitch, headYaw, 0}, {nose}});
+            parts.push_back({{{-4, 0, -3, 8, 12, 6, 16, 20}}, {0, 0, 0}, {0, 0, 0}, {Part{{{-4, 0, -3, 8, 18, 6, 0, 38, 0.5f}}, {0, 0, 0}, {0, 0, 0}, {}}}});
+            parts.push_back({{{-2, 0, -2, 4, 12, 4, 0, 22}}, {-2, 12, 0}, {rLeg, 0, 0}, {}});
+            parts.push_back({{{-2, 0, -2, 4, 12, 4, 0, 22, 0, true}}, {2, 12, 0}, {lLeg, 0, 0}, {}});
+            const float zb = std::cos(ageT * 0.09f) * 0.05f + 0.05f;
+            if (m.armPose == 2) {  // spellcasting: both arms raised and swaying
+                const float sw2 = std::cos(ageT * 0.6662f) * 0.25f;
+                parts.push_back({{{-3, -2, -2, 4, 12, 4, 40, 46}}, {-5, 2, 0}, {sw2, 0, 2.3561945f}, {}});
+                parts.push_back({{{-1, -2, -2, 4, 12, 4, 40, 46, 0, true}}, {5, 2, 0}, {sw2, 0, -2.3561945f}, {}});
+            } else if (m.armPose == 0) {
+                parts.push_back({{{-8, -2, -2, 4, 8, 4, 44, 22}, {4, -2, -2, 4, 8, 4, 44, 22, 0, true}, {-4, 2, -2, 8, 4, 4, 40, 38}}, {0, 3, -1}, {-0.75f, 0, 0}, {}});
+            } else {
+                float rX, lX, rY = 0, lY = 0;
+                if (m.armPose == 3) {  // BOW_AND_ARROW: both arms out front, following the head
+                    rY = -0.1f + headYaw; lY = 0.1f + headYaw + 0.4f;
+                    rX = -kPi / 2 + headPitch; lX = -kPi / 2 + headPitch;
+                } else if (m.armPose >= 4) {  // crossbow hold / charge
+                    rY = -0.3f + headYaw; lY = 0.6f + headYaw;
+                    rX = -kPi / 2 + headPitch + 0.1f; lX = -1.5f + headPitch;
+                } else {  // melee: arms raised and chopping
+                    const float sp = m.swingProgress > 0 ? 1.0f - m.swingProgress : 0.0f;
+                    const float f = std::sin(sp * kPi), f1 = std::sin((1.0f - (1.0f - sp) * (1.0f - sp)) * kPi);
+                    rY = 0.15707964f; lY = -0.15707964f;
+                    rX = -1.8849558f + std::cos(ageT * 0.09f) * 0.15f + f * 2.2f - f1 * 0.4f;
+                    lX = std::cos(ageT * 0.19f) * 0.5f + f * 1.2f - f1 * 0.4f;
+                }
+                parts.push_back({{{-3, -2, -2, 4, 12, 4, 40, 46}}, {-5, 2, 0}, {rX, rY, zb}, {}});
+                parts.push_back({{{-1, -2, -2, 4, 12, 4, 40, 46, 0, true}}, {5, 2, 0}, {lX, lY, -zb}, {}});
+            }
+            break;
+        }
+        case MobType::Vex: {  // VexModel extends BipedModel: hidden left leg + headwear, custom right leg, flapping wings
+            texture = "illager/vex";
+            texH = 64.0f;
+            const float rArm = std::cos(swing * 0.6662f + kPi) * 2.0f * swingAmt * 0.5f;
+            const float lArm = std::cos(swing * 0.6662f) * 2.0f * swingAmt * 0.5f;
+            const float rLeg = std::cos(swing * 0.6662f) * 1.4f * swingAmt * 0.5f + kPi / 5.0f;
+            const float zb = std::cos(ageT * 0.09f) * 0.05f + 0.05f;
+            parts.push_back({{{-4, -8, -4, 8, 8, 8, 0, 0}}, {0, 0, 0}, {headPitch, headYaw, 0}, {}});
+            parts.push_back({{{-4, 0, -2, 8, 12, 4, 16, 16}}, {0, 0, 0}, {0, 0, 0}, {}});
+            parts.push_back({{{-3, -2, -2, 4, 12, 4, 40, 16}}, {-5, 2, 0}, {rArm, 0, zb}, {}});
+            parts.push_back({{{-1, -2, -2, 4, 12, 4, 40, 16, 0, true}}, {5, 2, 0}, {lArm, 0, -zb}, {}});
+            parts.push_back({{{-1, -1, -2, 6, 10, 4, 32, 0}}, {-1.9f, 12, 0}, {rLeg, 0, 0}, {}});
+            const float wy = 0.47123894f + std::cos(ageT * 0.8f) * kPi * 0.05f;
+            parts.push_back({{{-20, 0, 0, 20, 12, 1, 0, 32}}, {0, 1, 2}, {0.47123894f, wy, 0.47123894f}, {}});
+            parts.push_back({{{0, 0, 0, 20, 12, 1, 0, 32, 0, true}}, {0, 1, 2}, {0.47123894f, -wy, -0.47123894f}, {}});
+            break;
+        }
+        case MobType::Witch: {  // WitchModel: villager body, crossed arms, long nose with a mole, and the stacked pointed hat
+            texture = "witch";
+            texH = 128.0f;
+            const float lLeg = std::cos(swing * 0.6662f + kPi) * 1.4f * swingAmt * 0.5f, rLeg = std::cos(swing * 0.6662f) * 1.4f * swingAmt * 0.5f;
+            Part hat3{{{0, 0, 0, 1, 2, 1, 0, 95, 0.25f}}, {1.75f, -2, 2}, {-0.20943952f, 0, 0.10471976f}, {}};
+            Part hat2{{{0, 0, 0, 4, 4, 4, 0, 87}}, {1.75f, -4, 2}, {-0.10471976f, 0, 0.05235988f}, {hat3}};
+            Part hat1{{{0, 0, 0, 7, 4, 7, 0, 76}}, {1.75f, -4, 2}, {-0.05235988f, 0, 0.02617994f}, {hat2}};
+            Part hat{{{0, 0, 0, 10, 2, 10, 0, 64}}, {-5, -10.03125f, -5}, {0, 0, 0}, {hat1}};
+            Part mole{{{0, 3, -6.75f, 1, 1, 1, 0, 0, -0.25f}}, {0, -2, 0}, {0, 0, 0}, {}};
+            Part nose{{{-1, -1, -6, 2, 4, 2, 24, 0}}, {0, -2, 0}, {0, 0, 0}, {mole}};
+            parts.push_back({{{-4, -10, -4, 8, 10, 8, 0, 0}}, {0, 0, 0}, {headPitch, headYaw, 0}, {nose, hat}});
+            parts.push_back({{{-4, 0, -3, 8, 12, 6, 16, 20}}, {0, 0, 0}, {0, 0, 0}, {Part{{{-4, 0, -3, 8, 18, 6, 0, 38, 0.5f}}, {0, 0, 0}, {0, 0, 0}, {}}}});
+            parts.push_back({{{-8, -2, -2, 4, 8, 4, 44, 22}, {4, -2, -2, 4, 8, 4, 44, 22, 0, true}, {-4, 2, -2, 8, 4, 4, 40, 38}}, {0, 3, -1}, {-0.75f, 0, 0}, {}});
+            parts.push_back({{{-2, 0, -2, 4, 12, 4, 0, 22}}, {-2, 12, 0}, {rLeg, 0, 0}, {}});
+            parts.push_back({{{-2, 0, -2, 4, 12, 4, 0, 22, 0, true}}, {2, 12, 0}, {lLeg, 0, 0}, {}});
+            break;
+        }
+        case MobType::Enderman: {  // EndermanModel: a tall biped whose jaw (the head-wear box) stays put while the head lifts when it screams
+            texture = "enderman/enderman";
+            const float rArm = std::clamp((std::cos(swing * 0.6662f + kPi) * 2.0f * swingAmt * 0.5f + std::sin(ageT * 0.067f) * 0.05f) * 0.5f, -0.4f, 0.4f);
+            const float lArm = std::clamp((std::cos(swing * 0.6662f) * 2.0f * swingAmt * 0.5f - std::sin(ageT * 0.067f) * 0.05f) * 0.5f, -0.4f, 0.4f);
+            const float rLeg = std::clamp(std::cos(swing * 0.6662f) * 1.4f * swingAmt * 0.5f, -0.4f, 0.4f), lLeg = std::clamp(std::cos(swing * 0.6662f + kPi) * 1.4f * swingAmt * 0.5f, -0.4f, 0.4f);
+            const float zb = std::cos(ageT * 0.09f) * 0.05f + 0.05f;
+            parts.push_back({{{-4, -8, -4, 8, 8, 8, 0, 0}}, {0, m.aggressive ? -18.0f : -13.0f, 0}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-4, -8, -4, 8, 8, 8, 0, 16, -0.5f}}, {0, -13, 0}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-4, 0, -2, 8, 12, 4, 32, 16}}, {0, -14, 0}, {0, 0, 0}});
+            parts.push_back({{{-1, -2, -1, 2, 30, 2, 56, 0}}, {-3, -12, 0}, {rArm, 0, zb}});
+            parts.push_back({{{-1, -2, -1, 2, 30, 2, 56, 0, 0, true}}, {5, -12, 0}, {lArm, 0, -zb}});
+            parts.push_back({{{-1, 0, -1, 2, 30, 2, 56, 0}}, {-2, -5, 0}, {rLeg, 0, 0}});
+            parts.push_back({{{-1, 0, -1, 2, 30, 2, 56, 0, 0, true}}, {2, -5, 0}, {lLeg, 0, 0}});
+            eyes = true;
+            eyesTexture = "enderman/enderman_eyes";
+            break;
+        }
+        case MobType::Slime:  // SlimeModel: inner body with eyes and mouth, plus the translucent outer shell (SlimeGelLayer)
+            texture = "slime/slime";
+            parts.push_back({{{-3, 17, -3, 6, 6, 6, 0, 16}, {-3.25f, 18, -3.5f, 2, 2, 2, 32, 0}, {1.25f, 18, -3.5f, 2, 2, 2, 32, 4}, {0, 21, -3.5f, 1, 1, 1, 32, 8}}, {0, 0, 0}, {0, 0, 0}});
+            overlay.push_back({{{-4, 16, -4, 8, 8, 8, 0, 0}}, {0, 0, 0}, {0, 0, 0}});
+            overlayTexture = "slime/slime";
+            break;
+        case MobType::Creeper: {
+            texture = "creeper/creeper";
+            const float hy = 6;
+            parts.push_back({{{-4, -8, -4, 8, 8, 8, 0, 0}}, {0, hy, 0}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-4, 0, -2, 8, 12, 4, 16, 16}}, {0, hy, 0}, {0, 0, 0}});
+            const float a = std::cos(swing * 0.6662f) * 1.4f * swingAmt, b = std::cos(swing * 0.6662f + kPi) * 1.4f * swingAmt;
+            parts.push_back({{{-2, 0, -2, 4, 6, 4, 0, 16}}, {-2, 12 + hy, 4}, {a, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 6, 4, 0, 16}}, {2, 12 + hy, 4}, {b, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 6, 4, 0, 16}}, {-2, 12 + hy, -4}, {b, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 6, 4, 0, 16}}, {2, 12 + hy, -4}, {a, 0, 0}});
+            break;
+        }
+        case MobType::Spider:
+            texture = "spider/spider";
+            spider(parts, headPitch, headYaw, swing, swingAmt);
+            eyes = true;
+            break;
+        case MobType::Chicken: {
+            texture = "chicken";
+            const float a = std::cos(swing * 0.6662f) * 1.4f * swingAmt, b = std::cos(swing * 0.6662f + kPi) * 1.4f * swingAmt;
+            const float flap = m.onGround ? 0.0f : (std::sin((m.age + alpha) * 0.9f) + 1.0f) * 0.7f;  // ChickenEntity wing rotation
+            parts.push_back({{{-2, -6, -2, 4, 6, 3, 0, 0}, {-2, -4, -4, 4, 2, 2, 14, 0}, {-1, -2, -3, 2, 2, 2, 14, 4}}, {0, 15, -4}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-3, -4, -3, 6, 8, 6, 0, 9}}, {0, 16, 0}, {kPi / 2, 0, 0}});
+            parts.push_back({{{-1, 0, -3, 3, 5, 3, 26, 0}}, {-2, 19, 1}, {a, 0, 0}});
+            parts.push_back({{{-1, 0, -3, 3, 5, 3, 26, 0}}, {1, 19, 1}, {b, 0, 0}});
+            parts.push_back({{{0, 0, -3, 1, 4, 6, 24, 13}}, {-4, 13, 0}, {0, 0, flap}});
+            parts.push_back({{{-1, 0, -3, 1, 4, 6, 24, 13}}, {4, 13, 0}, {0, 0, -flap}});
+            break;
+        }
+    }
+    // RenderHelper.enableStandardItemLighting in world space; hurt / dying mobs are tinted red
+    static const V3 L0 = [] { V3 v{0.2f, 1.0f, -0.7f}; const float l = std::sqrt(0.04f + 1 + 0.49f); for (float& c : v) c /= l; return v; }();
+    static const V3 L1 = [] { V3 v{-0.2f, 1.0f, 0.7f}; const float l = std::sqrt(0.04f + 1 + 0.49f); for (float& c : v) c /= l; return v; }();
+    const bool red = m.hurtTime > 0 || m.deathTime > 0;
+    const unsigned char b = static_cast<unsigned char>(std::clamp(brightness, 0.0f, 1.0f) * 255);
+    auto pass = [&](const std::vector<Part>& ps, Texture2D t, Color tint, unsigned char bright = 255, unsigned char alpha = 255, const Mat* mat = nullptr) {
+        const unsigned char bb = bright == 255 ? b : bright;
+        Drawer d{texW, texH,
+                 {static_cast<unsigned char>(tint.r * bb / 255), static_cast<unsigned char>(tint.g * bb / 255 * (red ? 0.6f : 1.0f)),
+                  static_cast<unsigned char>(tint.b * bb / 255 * (red ? 0.6f : 1.0f)), 255},
+                 L0, L1, alpha};
+        rlSetTexture(t.id);
+        rlBegin(RL_QUADS);
+        for (const Part& p : ps) d.part(mat ? *mat : M, p);
+        rlEnd();
+        rlSetTexture(0);
+    };
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    pass(parts, tex(texture), WHITE);
+    if (m.type == MobType::Illusioner && m.invisible) {  // IllusionerRenderer.doRender: four offset copies while invisible
+        for (int i = 0; i < 4; ++i) {
+            const Mat C = T(m.ghost[i][0] + std::cos(float(i) + ageT * 0.5f) * 0.025f,
+                            m.ghost[i][1] + std::cos(float(i) + ageT * 0.75f) * 0.0125f,
+                            m.ghost[i][2] + std::cos(float(i) + ageT * 0.7f) * 0.025f) * M;
+            rlDrawRenderBatchActive();
+            pass(parts, tex(texture), WHITE, 255, 255, &C);
+        }
+    }
+    if (!wool.empty()) pass(wool, tex("sheep/sheep_fur"), fleece(m.color));
+    if (!overlay.empty()) pass(overlay, tex(overlayTexture), WHITE);
+    if (eyes) {  // SpiderEyesLayer: the glowing eyes ignore the light level
+        rlDrawRenderBatchActive();
+        pass(parts, tex(eyesTexture), WHITE, 254);
+    }
+    if (m.type == MobType::Creeper && swell > 0 && static_cast<int>(swell * 10.0f) % 2 != 0) {  // getColorMultiplier: white flash
+        rlDrawRenderBatchActive();
+        Texture2D white{};  // id 0 = raylib's default 1x1 white texture
+        pass(parts, white, WHITE, 254, static_cast<unsigned char>(std::clamp(swell * 0.2f, 0.0f, 1.0f) * 255 + 48));
+    }
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
+}
+
+// ArrowRenderer: two crossed shaft planes plus the fletching plates; yaw / pitch in degrees from the velocity
+void drawArrow(double x, double y, double z, float yaw, float pitch, float brightness) {
+    Mat M = T(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) * R((yaw - 90.0f) * kPi / 180.0f, 1) *
+            R(pitch * kPi / 180.0f, 2) * R(kPi / 4, 0) * S(0.05625f, 0.05625f, 0.05625f) * T(-4, 0, 0);
+    const unsigned char b = static_cast<unsigned char>(std::clamp(brightness, 0.0f, 1.0f) * 255);
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    rlSetTexture(tex("projectiles/arrow").id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(b, b, b, 255);
+    auto vtx = [&](float px, float py, float pz, float u, float v) {
+        const V3 q = M.point({px, py, pz});
+        rlTexCoord2f(u, v);
+        rlVertex3f(q[0], q[1], q[2]);
+    };
+    for (int sgn = 0; sgn < 2; ++sgn) {  // fletching plate, both faces
+        if (sgn == 0) { vtx(-7, -2, -2, 0.0f, 0.15625f); vtx(-7, -2, 2, 0.15625f, 0.15625f); vtx(-7, 2, 2, 0.15625f, 0.3125f); vtx(-7, 2, -2, 0.0f, 0.3125f); }
+        else { vtx(-7, 2, -2, 0.0f, 0.15625f); vtx(-7, 2, 2, 0.15625f, 0.15625f); vtx(-7, -2, 2, 0.15625f, 0.3125f); vtx(-7, -2, -2, 0.0f, 0.3125f); }
+    }
+    for (int i = 0; i < 4; ++i) {  // shaft: one plane rotated four times by 90 degrees about the arrow axis
+        const Mat P = M * R(i * kPi / 2, 0);
+        auto pv = [&](float px, float py, float u, float v) {
+            const V3 q = P.point({px, py, 0});
+            rlTexCoord2f(u, v);
+            rlVertex3f(q[0], q[1], q[2]);
+        };
+        pv(-8, -2, 0.0f, 0.0f); pv(8, -2, 0.5f, 0.0f); pv(8, 2, 0.5f, 0.15625f); pv(-8, 2, 0.0f, 0.15625f);
+    }
+    rlEnd();
+    rlSetTexture(0);
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
+}
+
+// FirstPersonRenderer.renderArmFirstPerson (right arm, empty hand), drawn in eye space: +x right, +y up, camera looks down -z
+void drawFirstPersonArm(float swing, float equip, float brightness) {
+    const float f1 = std::sqrt(swing), f2 = -0.3f * std::sin(f1 * kPi), f3 = 0.4f * std::sin(f1 * kPi * 2.0f), f4 = -0.4f * std::sin(swing * kPi);
+    const float f5 = std::sin(swing * swing * kPi), f6 = std::sin(f1 * kPi), rad = kPi / 180.0f;
+    Mat M = T(f2 + 0.64000005f, f3 - 0.6f + equip * -0.6f, f4 - 0.71999997f) * R(45.0f * rad, 1) * R(f6 * 70.0f * rad, 1) * R(f5 * -20.0f * rad, 2) *
+            T(-1.0f, 3.6f, 3.5f) * R(120.0f * rad, 2) * R(200.0f * rad, 0) * R(-135.0f * rad, 1) * T(5.6f, 0, 0);
+    std::vector<Part> base, over;
+    base.push_back({{{-3, -2, -2, 4, 12, 4, 40, 16}}, {-5, 2, 0}, {0, 0, 0}});
+    over.push_back({{{-3, -2, -2, 4, 12, 4, 40, 32, 0.25f}}, {-5, 2, 0}, {0, 0, 0}});
+    const V3 L0 = {0.0f, 0.0f, 1.0f}, L1 = {0.0f, 0.0f, 1.0f};  // eye-space light: the arm is lit evenly
+    const unsigned char b = static_cast<unsigned char>(std::clamp(brightness, 0.0f, 1.0f) * 255);
+    Drawer d{64, 64, {b, b, b, 255}, L0, L1};
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    rlSetTexture(tex("steve").id);
+    rlBegin(RL_QUADS);
+    for (const Part& part : base) d.part(M, part);
+    for (const Part& part : over) d.part(M, part);
+    rlEnd();
+    rlSetTexture(0);
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
+}
+
+void drawPlayer(const float root[12], const PlayerPose& p, float brightness, bool gui) {
+    Mat M;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 4; ++j) M.m[i][j] = root[i * 4 + j];
+    M = M * R((180.0f - p.bodyYaw) * kPi / 180.0f, 1) * S(-1, -1, 1) * S(0.9375f, 0.9375f, 0.9375f) * T(0, -1.501f, 0);
+    const float hy = (p.headYaw - p.bodyYaw) * kPi / 180.0f, hp = p.pitch * kPi / 180.0f;
+    const float sw = p.swing, a = p.swingAmount;
+    // BipedModel.setRotationAngles
+    float rArm = std::cos(sw * 0.6662f + kPi) * 2.0f * a * 0.5f, lArm = std::cos(sw * 0.6662f) * 2.0f * a * 0.5f;
+    const float rLeg = std::cos(sw * 0.6662f) * 1.4f * a, lLeg = std::cos(sw * 0.6662f + kPi) * 1.4f * a;
+    float rArmZ = std::cos(p.age * 0.09f) * 0.05f + 0.05f, lArmZ = -rArmZ;
+    rArm += std::sin(p.age * 0.067f) * 0.05f;
+    lArm -= std::sin(p.age * 0.067f) * 0.05f;
+    float bodyX = 0, legZ = 0.1f, legY = 12, headY = 0;
+    if (p.sneaking) { bodyX = 0.5f; rArm += 0.4f; lArm += 0.4f; legZ = 4.0f; legY = 9.0f; headY = 1.0f; }
+    std::vector<Part> base, over;
+    base.push_back({{{-4, -8, -4, 8, 8, 8, 0, 0}}, {0, headY, 0}, {hp, hy, 0}});
+    over.push_back({{{-4, -8, -4, 8, 8, 8, 32, 0, 0.5f}}, {0, headY, 0}, {hp, hy, 0}});
+    base.push_back({{{-4, 0, -2, 8, 12, 4, 16, 16}}, {0, 0, 0}, {bodyX, 0, 0}});
+    over.push_back({{{-4, 0, -2, 8, 12, 4, 16, 32, 0.25f}}, {0, 0, 0}, {bodyX, 0, 0}});
+    base.push_back({{{-3, -2, -2, 4, 12, 4, 40, 16}}, {-5, 2, 0}, {rArm, 0, rArmZ}});
+    over.push_back({{{-3, -2, -2, 4, 12, 4, 40, 32, 0.25f}}, {-5, 2, 0}, {rArm, 0, rArmZ}});
+    base.push_back({{{-1, -2, -2, 4, 12, 4, 32, 48}}, {5, 2, 0}, {lArm, 0, lArmZ}});
+    over.push_back({{{-1, -2, -2, 4, 12, 4, 48, 48, 0.25f}}, {5, 2, 0}, {lArm, 0, lArmZ}});
+    base.push_back({{{-2, 0, -2, 4, 12, 4, 0, 16}}, {-1.9f, legY, legZ}, {rLeg, 0, 0}});
+    over.push_back({{{-2, 0, -2, 4, 12, 4, 0, 32, 0.25f}}, {-1.9f, legY, legZ}, {rLeg, 0, 0}});
+    base.push_back({{{-2, 0, -2, 4, 12, 4, 16, 48}}, {1.9f, legY, legZ}, {lLeg, 0, 0}});
+    over.push_back({{{-2, 0, -2, 4, 12, 4, 0, 48, 0.25f}}, {1.9f, legY, legZ}, {lLeg, 0, 0}});
+
+    auto norm = [](V3 v) { const float l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); for (float& c : v) c /= l; return v; };
+    // world: RenderHelper.enableStandardItemLighting; GUI: lights in screen space (y points down there)
+    const V3 L0 = gui ? norm({0.2f, -1.0f, 0.7f}) : norm({0.2f, 1.0f, -0.7f}), L1 = gui ? norm({-0.2f, -1.0f, 0.7f}) : norm({-0.2f, 1.0f, 0.7f});
+    const unsigned char b = static_cast<unsigned char>(std::clamp(brightness, 0.0f, 1.0f) * 255);
+    Drawer d{64, 64, {b, b, b, 255}, L0, L1};
+    const Texture2D t = tex("steve");
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    rlSetTexture(t.id);
+    rlBegin(RL_QUADS);
+    for (const Part& part : base) d.part(M, part);
+    for (const Part& part : over) d.part(M, part);
+    rlEnd();
+    rlSetTexture(0);
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
+}
+
+}  // namespace mc::client
