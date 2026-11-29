@@ -105,6 +105,34 @@ struct Drawer {
 
 std::map<std::string, Texture2D> g_tex;
 std::string g_root;
+Shader g_shader{};
+
+// RenderHelper / EntityRenderer use alphaFunc(GREATER, 0.1) for entity textures (enderman jaw, spider eyes, ...).
+// rlgl immediate mode has no alpha test, so discard in the fragment shader instead.
+const char* kMobVs = R"(#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec4 vertexColor;
+uniform mat4 mvp;
+out vec2 fragTexCoord;
+out vec4 fragColor;
+void main() {
+    fragTexCoord = vertexTexCoord;
+    fragColor = vertexColor;
+    gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)";
+const char* kMobFs = R"(#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+out vec4 finalColor;
+void main() {
+    vec4 c = texture(texture0, fragTexCoord) * fragColor;
+    if (c.a <= 0.1) discard;
+    finalColor = c;
+}
+)";
 
 Texture2D tex(const std::string& name) {
     auto it = g_tex.find(name);
@@ -196,6 +224,8 @@ void loadMobTextures(const std::string& assetsRoot) {
 }
 
 void unloadMobTextures() {
+    if (g_shader.id) UnloadShader(g_shader);
+    g_shader = Shader{};
     for (auto& [n, t] : g_tex) UnloadTexture(t);
     g_tex.clear();
 }
@@ -459,8 +489,10 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
             const float lArm = std::clamp((std::cos(swing * 0.6662f) * 2.0f * swingAmt * 0.5f - std::sin(ageT * 0.067f) * 0.05f) * 0.5f, -0.4f, 0.4f);
             const float rLeg = std::clamp(std::cos(swing * 0.6662f) * 1.4f * swingAmt * 0.5f, -0.4f, 0.4f), lLeg = std::clamp(std::cos(swing * 0.6662f + kPi) * 1.4f * swingAmt * 0.5f, -0.4f, 0.4f);
             const float zb = std::cos(ageT * 0.09f) * 0.05f + 0.05f;
-            parts.push_back({{{-4, -8, -4, 8, 8, 8, 0, 0}}, {0, m.aggressive ? -18.0f : -13.0f, 0}, {headPitch, headYaw, 0}});
-            parts.push_back({{{-4, -8, -4, 8, 8, 8, 0, 16, -0.5f}}, {0, -13, 0}, {headPitch, headYaw, 0}});
+            const float headY = m.aggressive ? -18.0f : -13.0f;
+            parts.push_back({{{-4, -8, -4, 8, 8, 8, 0, 0}}, {0, headY, 0}, {headPitch, headYaw, 0}});
+            // EndermanModel.setRotationAngles copies the head's rotation point/angles to the jaw every frame
+            parts.push_back({{{-4, -8, -4, 8, 8, 8, 0, 16, -0.5f}}, {0, headY, 0}, {headPitch, headYaw, 0}});
             parts.push_back({{{-4, 0, -2, 8, 12, 4, 32, 16}}, {0, -14, 0}, {0, 0, 0}});
             parts.push_back({{{-1, -2, -1, 2, 30, 2, 56, 0}}, {-3, -12, 0}, {rArm, 0, zb}});
             parts.push_back({{{-1, -2, -1, 2, 30, 2, 56, 0, 0, true}}, {5, -12, 0}, {lArm, 0, -zb}});
@@ -525,6 +557,8 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
     };
     rlDrawRenderBatchActive();
     rlDisableBackfaceCulling();
+    if (!g_shader.id) g_shader = LoadShaderFromMemory(kMobVs, kMobFs);
+    BeginShaderMode(g_shader);
     pass(parts, tex(texture), WHITE);
     if (m.type == MobType::Illusioner && m.invisible) {  // IllusionerRenderer.doRender: four offset copies while invisible
         for (int i = 0; i < 4; ++i) {
@@ -547,6 +581,7 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
         pass(parts, white, WHITE, 254, static_cast<unsigned char>(std::clamp(swell * 0.2f, 0.0f, 1.0f) * 255 + 48));
     }
     rlDrawRenderBatchActive();
+    EndShaderMode();
     rlEnableBackfaceCulling();
 }
 
