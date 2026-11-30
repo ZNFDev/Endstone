@@ -450,6 +450,19 @@ void Game::drawMenu(bool inWorld) {
             const std::string t = tr("deathScreen.title");
             font::draw(t, (w * s - font::width(t, 2 * s)) / 2, 30 * s, 2 * s, white, true);
             centered(u, tr("deathScreen.score") + ": 0", w / 2.0f, 100, white);
+            if (!deathCause_.empty()) {
+                static const std::pair<const char*, const char*> kCauses[] = {
+                    {"death.attack.fall", "You hit the ground too hard"}, {"death.attack.generic", "You died"},
+                    {"death.attack.lava", "You tried to swim in lava"}, {"death.attack.inFire", "You burned to death"},
+                    {"death.attack.onFire", "You burned to death"}, {"death.attack.drown", "You drowned"},
+                    {"death.attack.starve", "You starved to death"}, {"death.attack.cactus", "You were pricked by a cactus"},
+                    {"death.attack.outOfWorld", "You fell out of the world"}, {"death.attack.mob", "You were slain"},
+                    {"death.attack.arrow", "You were shot by an arrow"}, {"death.attack.explosion", "You exploded"},
+                };
+                std::string cause = deathCause_;
+                for (const auto& [key, text] : kCauses) if (cause == key) { cause = text; break; }
+                centered(u, cause, w / 2.0f, 124, white);
+            }
             if (button(u, tr("deathScreen.respawn"), w / 2.0f - 100, h / 4.0f + 72, 200)) { respawn(); menu_ = Menu::None; paused_ = false; captureMouse(true); }
             if (button(u, tr("deathScreen.titleScreen"), w / 2.0f - 100, h / 4.0f + 96, 200)) { toTitle_ = true; menu_ = Menu::None; dead_ = false; }
             break;

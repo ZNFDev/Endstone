@@ -15,6 +15,8 @@ shader and meshes; everything else is plain C++ with no other dependencies.
 | ![Held block](screenshots/hand_block.png) | ![Vex](screenshots/mob_vex5.png) |
 | ![Enderman](screenshots/mob_enderman.png) | ![Evoker fangs](screenshots/fangs.png) |
 | ![Saved world](screenshots/persist_load3.png) | ![Saved survival state](screenshots/persist_surv_load.png) |
+| ![Durability and armour](screenshots/survival_gear.png) | ![Crafting](screenshots/survival_craft.png) |
+| ![Armour slots](screenshots/survival_gear_inv3.png) | ![Death screen](screenshots/survival_death4.png) |
 
 ## Resource pack + data pack
 The game loads real Minecraft textures at runtime. Unzip your `mc_assets.zip` so that `textures/` sits at
@@ -80,7 +82,11 @@ E creative inventory (every item, vanilla order) · T skip time ·
 - **Survival gameplay**: health, hunger, saturation, air/drowning, fire/lava/cactus/void/fall damage, death and
   respawn; mining with tool tiers and break progress; block loot tables as dropped item entities with pickup,
   physics and stack merging; 36-slot inventory + hotbar, 2x2 and 3x3 crafting (data-pack recipes), furnaces,
-  chests/barrels/shulker boxes, creative inventory, offhand/armour slots in the inventory screen.
+  chests/barrels/shulker boxes, creative inventory.
+- **Complete survival loop**: tool and armour durability (`ItemStack.damage`, wear on mining/attacking/damage,
+  break at maxDamage, HUD durability bars), four armour slots with vanilla armour points/toughness and damage
+  absorption, damage sources with death messages, food effects (golden apple regeneration, rotten flesh/raw
+  chicken hunger, pufferfish poison), saturation shimmer, void damage and a full death/respawn reset.
 - **World persistence** (`src/client/GameSave.cpp`, `src/core/SaveStream.hpp`): one versioned binary save per world
   (`saves/<name>/level.dat`) holding the seed, world/game time, spawn, player position/rotation/motion, health,
   hunger, air, fire, inventory/hotbar/crafting/ender chest, player-made block edits (overlaid on regenerated

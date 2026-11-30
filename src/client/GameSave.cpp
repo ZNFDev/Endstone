@@ -19,10 +19,10 @@ using saveio::Reader;
 using saveio::Writer;
 
 constexpr char kMagic[8] = {'M', 'C', 'P', 'P', 'W', 'L', 'D', '1'};
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
 
-void writeItem(Writer& w, const ItemStack& s) { w.u16(s.id); w.i32(s.count); }
-ItemStack readItem(Reader& r) { return {static_cast<ItemId>(r.u16()), r.i32()}; }
+void writeItem(Writer& w, const ItemStack& s) { w.u16(s.id); w.i32(s.count); w.i32(s.damage); }
+ItemStack readItem(Reader& r) { return {static_cast<ItemId>(r.u16()), r.i32(), r.i32()}; }
 
 void writeMob(Writer& w, const entity::Mob& m) {
     w.u8(static_cast<uint8_t>(m.type));
@@ -155,6 +155,7 @@ bool Game::saveWorld(const std::string& path) const {
     writeItem(w, cursor_);
     w.u32(static_cast<uint32_t>(ender_.size()));
     for (const ItemStack& s : ender_) writeItem(w, s);
+    for (const ItemStack& s : armor_) writeItem(w, s);
 
     const auto edits = world_->edits();
     w.u32(static_cast<uint32_t>(edits.size()));
@@ -221,6 +222,8 @@ bool Game::loadWorld(const std::string& path) {
     const uint32_t nEnder = r.u32();
     ender_.assign(nEnder, {});
     for (uint32_t i = 0; i < nEnder; ++i) ender_[i] = readItem(r);
+    armor_ = {};
+    for (ItemStack& s : armor_) s = readItem(r);
 
     const uint32_t nEdits = r.u32();
     std::vector<World::BlockEdit> edits;

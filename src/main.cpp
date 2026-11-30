@@ -77,6 +77,9 @@ int main(int argc, char** argv) {
         else if (a == "--mob-dist") cfg.testMobDist = static_cast<float>(std::atof(next()));
         else if (a == "--test-drops") cfg.testDrops = true;
         else if (a == "--test-fangs") cfg.testFangs = true;
+        else if (a == "--test-gear") cfg.testGear = true;
+        else if (a == "--test-void") cfg.testVoid = true;
+        else if (a == "--test-death") cfg.testDeath = true;
         else if (a == "--hold") cfg.holdItem = next();
         else if (a == "--test-boom") cfg.testBoom = true;
         else if (a == "--menu") cfg.menu = next();

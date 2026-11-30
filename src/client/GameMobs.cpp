@@ -290,13 +290,19 @@ void Game::attackMob() {
         Entity& e = *entities_[static_cast<size_t>(targetEntity_)];
         const float dmg = creative_ ? 1000.0f : entity::attackDamage(inv_[selected_].id);
         auto src = DamageSource::causePlayerDamage(playerProxy_.get());
-        if (e.attackEntityFrom(*src, dmg)) food_.addExhaustion(0.1f);
+        if (e.attackEntityFrom(*src, dmg)) {
+            food_.addExhaustion(0.1f);
+            if (!creative_) damageItem(inv_[selected_], std::string(itemInfo(inv_[selected_].id).cls) == "SwordItem" ? 1 : 2);
+        }
         return;
     }
     if (targetMob_ < 0) return;
     entity::Mob& m = mobs_[static_cast<size_t>(targetMob_)];
     const float dmg = creative_ ? 1000.0f : entity::attackDamage(inv_[selected_].id);
-    if (entity::hurtMob(m, dmg, player_.x, player_.z, world_->random())) food_.addExhaustion(0.1f);
+    if (entity::hurtMob(m, dmg, player_.x, player_.z, world_->random())) {
+        food_.addExhaustion(0.1f);
+        if (!creative_) damageItem(inv_[selected_], std::string(itemInfo(inv_[selected_].id).cls) == "SwordItem" ? 1 : 2);
+    }
 }
 
 // Right click on a mob: shears on a sheep, a bucket on a cow

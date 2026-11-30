@@ -309,4 +309,41 @@ float FoodStats::tick(float health, float maxHealth) {
     return 0.0f;
 }
 
+bool damageItem(ItemStack& stack, int amount) {
+    if (stack.empty() || amount <= 0) return false;
+    const int max = itemInfo(stack.id).maxDamage;
+    if (max <= 0) return false;  // tools/armour only
+    stack.damage += amount;
+    if (stack.damage >= max) {
+        stack = {};
+        return true;
+    }
+    return false;
+}
+
+bool isArmor(ItemId id) { return armorSlotFor(id) >= 0; }
+
+int armorSlotFor(ItemId id) {
+    const std::string n = itemInfo(id).name ? itemInfo(id).name : "";
+    if (n.size() >= 6 && n.compare(n.size() - 6, 6, "helmet") == 0) return 3;
+    if (n.size() >= 10 && n.compare(n.size() - 10, 10, "chestplate") == 0) return 2;
+    if (n.size() >= 8 && n.compare(n.size() - 8, 8, "leggings") == 0) return 1;
+    if (n.size() >= 5 && n.compare(n.size() - 5, 5, "boots") == 0) return 0;
+    return -1;
+}
+
+int armorPoints(ItemId id) {
+    const std::string n = itemInfo(id).name ? itemInfo(id).name : "";
+    const int slot = armorSlotFor(id);
+    if (slot < 0) return 0;
+    if (n.rfind("diamond", 0) == 0) return slot == 2 ? 6 : slot == 1 ? 5 : slot == 3 ? 3 : 3;
+    if (n.rfind("leather", 0) == 0) return slot == 2 ? 3 : slot == 1 ? 2 : 1;
+    return slot == 2 ? 5 : slot == 1 ? 4 : 2;  // iron, gold, chainmail
+}
+
+float armorToughness(ItemId id) {
+    const std::string n = itemInfo(id).name ? itemInfo(id).name : "";
+    return n.rfind("diamond", 0) == 0 ? 2.0f : 0.0f;
+}
+
 }  // namespace mc

@@ -63,17 +63,23 @@ Rectangle survivalSlot(const HudData& d, const Rectangle& p, int s, int i) {
     } else if (i == 45) { x = craft == 3 ? 124 : 154; y = craft == 3 ? 35 : 28; }
     else if (d.screen == 2) { const int k = i - 46; x = k == 2 ? 116 : 56; y = k == 0 ? 17 : k == 1 ? 53 : 35; }
     else { const int k = i - 46; x = 8 + k % 9 * 18; y = 18 + k / 9 * 18; }
+    if (i >= 49 && i <= 52) {
+        if (d.screen == 3) return {p.x - 22.0f * s, p.y + (18 + (i - 49) * 18) * s, 18.0f * s, 18.0f * s};
+        return {p.x + 7.0f * s, p.y + (17 + (i - 49) * 18) * s, 18.0f * s, 18.0f * s};  // vanilla armour slot backgrounds
+    }
     return {p.x + (x - 1) * s, p.y + (y - 1) * s, 18.0f * s, 18.0f * s};
 }
 
 bool slotUsed(const HudData& d, int i) {
     if (i < 36) return true;
+    if (i >= 49 && i <= 52) return d.armor != nullptr;
     if (i < 46) return d.screen <= 1 && (i == 45 || (i - 36) < (d.screen == 1 ? 9 : 4));
     return d.container && (i - 46) < static_cast<int>(d.container->size());
 }
 
 const ItemStack* slotStack(const HudData& d, int i) {
     if (i < 36) return &(*d.inv)[i];
+    if (i >= 49 && i <= 52) return d.armor ? &(*d.armor)[i - 49] : nullptr;
     if (i < 45) return d.grid ? &(*d.grid)[i - 36] : nullptr;
     if (i == 45) return &d.craftOut;
     return d.container ? &(*d.container)[i - 46] : nullptr;
@@ -84,6 +90,17 @@ void drawCount(int count, float x, float y, int s) {
     if (count <= 1) return;
     const std::string t = std::to_string(count);
     font::draw(t, static_cast<int>(x + 17 * s - font::width(t, s)), static_cast<int>(y + 9 * s), s, WHITE);
+}
+
+// ItemRenderer.renderItemOverlayIntoGUI: the durability bar under the stack count
+void drawDurability(ItemId id, int damage, float x, float y, int s) {
+    const int max = itemInfo(id).maxDamage;
+    if (max <= 0 || damage <= 0) return;
+    const float left = std::max(0.0f, 1.0f - static_cast<float>(damage) / max);
+    const int w = static_cast<int>(13.0f * s * left);
+    const unsigned char r = static_cast<unsigned char>(255 * (1.0f - left));
+    const unsigned char g = static_cast<unsigned char>(255 * left);
+    DrawRectangle(static_cast<int>(x + 2 * s), static_cast<int>(y + 14 * s), w, s, {r, g, 0, 255});
 }
 
 // IngameGui.renderPlayerStats: hearts (left), food (right), air bubbles above the food
@@ -104,6 +121,21 @@ void drawStats(const HudData& d, int s) {
         if (i * 2 + 1 < d.food) icon(52, 27, x, y);
         else if (i * 2 + 1 == d.food) icon(61, 27, x, y);
     }
+    if (d.saturation > 0.0f && d.food > 0) {  // FoodStats saturation shimmer
+        const int n = std::min(10, static_cast<int>(std::ceil(d.saturation / 2.0f)));
+        for (int i = 0; i < n; ++i) {
+            const float x = right - i * 8 * s - 9 * s;
+            const unsigned char a = static_cast<unsigned char>(80 + 60 * (1.0f + std::sin(static_cast<float>(i) * 0.7f)));
+            DrawTexturePro(g_icons, {52, 27, 9, 9}, {x, y, 9.0f * s, 9.0f * s}, {0, 0}, 0, {255, 255, 255, a});
+        }
+    }
+    if (!d.showAir && d.armorPoints > 0) {  // armour bar above the food bar
+        for (int i = 0; i < std::min(20, d.armorPoints); ++i) {
+            const float x = right - i * 8 * s - 9 * s;
+            icon(16, 9, x, y - 10 * s);
+            icon(25, 9, x, y - 10 * s);
+        }
+    }
     if (d.showAir) {
         const int full = static_cast<int>(std::ceil((d.air - 2) * 10.0 / 300.0)), part = static_cast<int>(std::ceil(d.air * 10.0 / 300.0)) - full;
         for (int i = 0; i < full + part; ++i) icon(i < full ? 16 : 25, 18, right - i * 8 * s - 9 * s, y - 10 * s);
@@ -116,7 +148,7 @@ int survivalSlotAt(const HudData& d, Vector2 m) {
     if (!d.inv) return -1;
     const int s = guiScale(d.screenW, d.screenH);
     const Rectangle p = survivalPanel(d, s);
-    const int n = 46 + (d.container ? static_cast<int>(d.container->size()) : 0);
+    const int n = 53 + (d.container ? static_cast<int>(d.container->size()) : 0);
     for (int i = 0; i < n; ++i)
         if (slotUsed(d, i) && CheckCollisionPointRec(m, survivalSlot(d, p, s, i))) return i;
     return -1;
@@ -190,7 +222,10 @@ void draw(const HudData& d, Vector2 mouse) {
     for (int i = 0; i < 9; ++i)
         if (d.hotbar[i] != kNoItem) drawIcon(d, d.hotbar[i], bx + (3 + i * 20) * s, by + 3.0f * s, 16.0f * s);
     for (int i = 0; i < 9; ++i)
-        if (d.hotbar[i] != kNoItem) drawCount(d.counts[i], bx + (3 + i * 20) * s, by + 3.0f * s, s);
+        if (d.hotbar[i] != kNoItem) {
+            drawCount(d.counts[i], bx + (3 + i * 20) * s, by + 3.0f * s, s);
+            drawDurability(d.hotbar[i], d.hotbarDamage[i], bx + (3 + i * 20) * s, by + 3.0f * s, s);
+        }
     if (d.survival) drawStats(d, s);
 
     if (d.nameTimer > 0 && d.hotbar[d.selected] != kNoItem) {
@@ -274,7 +309,7 @@ void draw(const HudData& d, Vector2 mouse) {
             if (l > 0) blit(t, 176, 14, static_cast<float>(l + 1), 16, 79, 34);
         }
         const int hover = survivalSlotAt(d, mouse);
-        const int n = 46 + (d.container ? static_cast<int>(d.container->size()) : 0);
+        const int n = 53 + (d.container ? static_cast<int>(d.container->size()) : 0);
         for (int i = 0; i < n; ++i) {
             if (!slotUsed(d, i)) continue;
             const Rectangle r = survivalSlot(d, p, s, i);
@@ -286,7 +321,10 @@ void draw(const HudData& d, Vector2 mouse) {
             if (!slotUsed(d, i)) continue;
             const Rectangle r = survivalSlot(d, p, s, i);
             const ItemStack* st = slotStack(d, i);
-            if (st && !st->empty()) drawCount(st->count, r.x + s, r.y + s, s);
+            if (st && !st->empty()) {
+                drawCount(st->count, r.x + s, r.y + s, s);
+                drawDurability(st->id, st->damage, r.x + s, r.y + s, s);
+            }
         }
         if (!d.cursor.empty()) {
             drawIcon(d, d.cursor.id, mouse.x - 8 * s, mouse.y - 8 * s, 16.0f * s);

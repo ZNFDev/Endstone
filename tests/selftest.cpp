@@ -1402,6 +1402,25 @@ int main() {
         CHECK(b.edits().empty(), "clearing edits empties the persistent edit set");
     }
 
+    // --- survival: tool durability and armour points ---
+    {
+        const ItemId pick = findItem("diamond_pickaxe");
+        const int max = itemInfo(pick).maxDamage;
+        CHECK(max == 1561, "diamond pickaxe has 1561 durability");
+        ItemStack tool{pick, 1};
+        for (int i = 0; i < max - 1; ++i) damageItem(tool, 1);
+        CHECK(tool.damage == max - 1 && !tool.empty(), "tool wears one durability per use");
+        CHECK(damageItem(tool, 1) && tool.empty(), "tool breaks when durability runs out");
+        ItemStack armour{findItem("diamond_chestplate"), 1};
+        CHECK(isArmor(armour.id) && armorSlotFor(armour.id) == 2 && armorPoints(armour.id) == 6 && armorToughness(armour.id) == 2.0f,
+              "diamond chestplate: helmet slot 2, 6 armour points, 2 toughness");
+        CHECK(armorPoints(findItem("leather_boots")) == 1 && armorPoints(findItem("iron_helmet")) == 2,
+              "leather boots 1 point, iron helmet 2 points");
+        CHECK(!isArmor(pick) && armorSlotFor(pick) < 0, "a pickaxe is not armour");
+        CHECK(entity::LivingEntity::damageAfterAbsorb(10.0f, 17.0f, 2.0f) < 6.0f,
+              "full diamond armour cuts a 10 point hit below 6");
+    }
+
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");
     return failures ? 1 : 0;
 }

@@ -673,9 +673,12 @@ void Game::drawFrame(float alpha) {
 
     HudData d;
     d.screenW = w; d.screenH = h; d.atlas = atlas_->texture(); d.inventoryScroll = inventoryScroll_;
-    for (int i = 0; i < 9; ++i) { d.hotbar[i] = inv_[i].id; d.counts[i] = creative_ ? 0 : inv_[i].count; }
+    for (int i = 0; i < 9; ++i) { d.hotbar[i] = inv_[i].id; d.counts[i] = creative_ ? 0 : inv_[i].count; d.hotbarDamage[i] = inv_[i].damage; }
     d.selected = selected_; d.nameTimer = nameTimer_;
-    d.survival = !creative_; d.health = health_; d.food = food_.food; d.air = air_; d.hurtTime = hurtTime_; d.dead = dead_;
+    d.survival = !creative_; d.health = health_; d.food = food_.food; d.saturation = food_.saturation; d.air = air_; d.hurtTime = hurtTime_; d.dead = dead_;
+    d.armor = &armor_;
+    d.armorPoints = 0;
+    for (const ItemStack& a : armor_) if (!a.empty()) d.armorPoints += armorPoints(a.id);
     d.showAir = !creative_ && air_ < 300;
     if (!creative_ && inventoryOpen_) {
         d.inv = &inv_; d.cursor = cursor_; d.craftSize = craftSize_; d.grid = &grid_; d.craftOut = craftOutput();
@@ -885,6 +888,19 @@ void Game::playLoop() {
                 const double side = (i - 1) * 1.6, ahead = 3.0 + i * 0.6;
                 entities_.push_back(std::make_unique<entity::EvokerFangsEntity>(world_.get(), player_.x + fx * ahead + rx * side, py + 1, player_.z + fz * ahead + rz * side, 0.0f, 0, nullptr));
             }
+        }
+        if (frame == 2 && cfg_.testVoid) player_.teleport(player_.x, -40, player_.z);
+        if (frame == 2 && cfg_.testDeath) { dead_ = false; health_ = 20; hurt(100.0f, &util::DamageSource::FALL); }
+        if (frame == 2 && cfg_.testGear) {  // dev: durability bars, armour bar and food effects (--test-gear)
+            inv_[0] = {findItem("diamond_pickaxe"), 1, 1500};
+            inv_[1] = {findItem("iron_sword"), 1, 240};
+            inv_[2] = {findItem("rotten_flesh"), 5};
+            inv_[3] = {findItem("golden_apple"), 2};
+            armor_[0] = {findItem("diamond_boots"), 1};
+            armor_[1] = {findItem("diamond_leggings"), 1};
+            armor_[2] = {findItem("diamond_chestplate"), 1};
+            armor_[3] = {findItem("diamond_helmet"), 1};
+            health_ = 12; food_.food = 10; food_.saturation = 3.0f;
         }
         if (frame == 2 && cfg_.testDrops) {  // dev: dropped item entities (--test-drops)
             const double yaw = player_.yaw * math::kPi / 180.0;

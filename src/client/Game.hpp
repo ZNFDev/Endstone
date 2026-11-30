@@ -22,6 +22,8 @@
 #include <memory>
 #include "entity/Player.hpp"
 #include "world/Survival.hpp"
+#include "util/DamageSource.hpp"
+#include "potion/Effects.hpp"
 #include "world/World.hpp"
 
 namespace mc::client {
@@ -66,6 +68,9 @@ struct GameConfig {
     bool testMobs = false;        // dev: one of each animal in front of the player
     bool testDrops = false;       // dev: dropped item entities of blocks and flat items in front of the player
     bool testFangs = false;       // dev: evoker fangs biting in front of the player
+    bool testGear = false;        // dev: worn-out tools, full diamond armour and food for survival QA
+    bool testVoid = false;        // dev: drop the player into the void to QA void damage / respawn
+    bool testDeath = false;       // dev: kill the player to QA the death screen and cause
     std::string holdItem;         // dev: put this item in the selected hotbar slot (hand rendering screenshots)
 };
 
@@ -131,7 +136,11 @@ private:
     void dropBlockLoot(BlockId state, BlockPos p, ItemId tool);
     void throwItem(ItemStack s);
     void tickDrops();
-    void hurt(float amount);
+    void hurt(float amount, const util::DamageSource* src = nullptr, bool exhaustion = true);
+    struct PlayerEffect { const potion::Effect* potion = nullptr; int duration = 0, amplifier = 0; };
+    std::vector<PlayerEffect> effects_;
+    void addEffect(const potion::Effect& e, int duration, int amplifier = 0);
+    std::string deathCause_;
     void die();
     void respawn();
     void survivalTick(bool wasOnGround, double prevY);
@@ -140,6 +149,7 @@ private:
     void drawBreakOverlay();
     bool creative_ = false, dead_ = false, breaking_ = false;
     std::array<ItemStack, 36> inv_{};
+    std::array<ItemStack, 4> armor_{};  // 0 boots, 1 leggings, 2 chestplate, 3 helmet
     std::array<ItemStack, 9> grid_{};  // crafting grid (2x2 in the inventory, 3x3 at a crafting table)
     int craftSize_ = 2;
     int screen_ = 0;                   // HudData::screen of the open inventory

@@ -42,8 +42,9 @@ using entity::MobType;
 void Game::setupEntities() {
     playerProxy_ = entity::spawn<entity::PlayerProxy>(world_.get());
     playerProxy_->onExhaust = [this](float e) { food_.addExhaustion(e); };
+    playerProxy_->onFood = [this](int food, float sat) { food_.add(food, sat); };
     playerProxy_->onHurt = [this](const DamageSource& src, float amount) {
-        hurt(amount);
+        hurt(amount, &src);
         Entity* by = src.getTrueSource();
         if (by) knockbackPlayer(by->posX, by->posZ, 0.4);
     };

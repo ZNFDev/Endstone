@@ -12,6 +12,7 @@
 #include <rlgl.h>
 
 #include "client/ItemIcons.hpp"
+#include "entity/LivingEntity.hpp"
 #include "core/MathHelper.hpp"
 #include "world/Crafting.hpp"
 #include "world/BlockBehaviour.hpp"
@@ -31,12 +32,12 @@ bool Game::giveItem(ItemStack s) {
     for (int pass = 0; pass < 2 && s.count > 0; ++pass)  // fill matching stacks, then empty slots (hotbar first)
         for (ItemStack& slot : inv_) {
             if (s.count <= 0) break;
-            if (pass == 0 && slot.id == s.id && slot.count < max) {
+            if (pass == 0 && slot.id == s.id && slot.damage == s.damage && slot.count < max) {
                 const int n = std::min(max - slot.count, s.count);
                 slot.count += n;
                 s.count -= n;
             } else if (pass == 1 && slot.empty()) {
-                slot = {s.id, std::min(max, s.count)};
+                slot = {s.id, std::min(max, s.count), s.damage};
                 s.count -= slot.count;
             }
         }
@@ -98,7 +99,7 @@ void Game::tickDrops() {
             const int before = d.stack.count;
             ItemStack left = d.stack;
             // giveItem is all-or-nothing per call; add one at a time so partial pickups work
-            while (left.count > 0 && giveItem({left.id, 1})) --left.count;
+            while (left.count > 0 && giveItem({left.id, 1, left.damage})) --left.count;
             d.stack = left;
             if (left.count != before) d.age = std::max(d.age, 6000 - 1);  // picked up (fully or partly)
             if (left.count > 0) d.age = d.pickupDelay;
@@ -107,8 +108,29 @@ void Game::tickDrops() {
     drops_.erase(std::remove_if(drops_.begin(), drops_.end(), [](const Drop& d) { return d.stack.empty() || d.age >= 6000 || d.y < -64; }), drops_.end());
 }
 
-void Game::hurt(float amount) {
+void Game::addEffect(const potion::Effect& e, int duration, int amplifier) {
+    for (PlayerEffect& fx : effects_)
+        if (fx.potion == &e) { fx.duration = std::max(fx.duration, duration); fx.amplifier = std::max(fx.amplifier, amplifier); return; }
+    effects_.push_back({&e, duration, amplifier});
+}
+
+void Game::hurt(float amount, const util::DamageSource* src, bool exhaustion) {
     if (creative_ || dead_ || amount <= 0) return;
+    // LivingEntity.applyArmorCalculations / damageAfterAbsorb: armour reduces all but unblockable damage
+    if (src && !src->isUnblockable()) {
+        int armor = 0;
+        float toughness = 0.0f;
+        for (const ItemStack& a : armor_) {
+            if (a.empty()) continue;
+            armor += armorPoints(a.id);
+            toughness += armorToughness(a.id);
+        }
+        amount = entity::LivingEntity::damageAfterAbsorb(amount, static_cast<float>(armor), toughness);
+        // LivingEntity.damageArmor: each piece absorbs a quarter of the hit
+        const int wear = std::max(1, static_cast<int>(std::ceil(amount / 4.0f)));
+        for (ItemStack& a : armor_) if (!a.empty()) damageItem(a, wear);
+    }
+    if (amount <= 0) return;
     // LivingEntity.attackEntityFrom: during the first half of the invulnerability window only the extra counts
     if (invulnerable_ > 10) {
         if (amount <= lastDamage_) return;
@@ -120,7 +142,8 @@ void Game::hurt(float amount) {
         health_ -= amount;
         hurtTime_ = 10;
     }
-    food_.addExhaustion(0.1f);
+    if (exhaustion) food_.addExhaustion(src ? src->getHungerDamage() : 0.1f);
+    if (src) deathCause_ = src->deathMessageKey();
     if (health_ <= 0) die();
 }
 
@@ -136,6 +159,8 @@ void Game::die() {
         drops_.back().pickupDelay = 40;
         s = {};
     }
+    for (ItemStack& a : armor_)  // dead players drop their armour as well
+        if (!a.empty()) { spawnDrop(a, player_.x, player_.y + 1.32, player_.z, 0, 0.2, 0); a = {}; }
     for (ItemStack& g : grid_)
         if (!g.empty()) { spawnDrop(g, player_.x, player_.y + 1.32, player_.z, 0, 0.2, 0); g = {}; }
     if (!cursor_.empty()) spawnDrop(cursor_, player_.x, player_.y + 1.32, player_.z, 0, 0.2, 0);
@@ -152,6 +177,9 @@ void Game::respawn() {
     air_ = 300;
     fireTicks_ = 0;
     fallDistance_ = 0;
+    invulnerable_ = 0; hurtTime_ = 0; lastDamage_ = 0; useTicks_ = 0;
+    breakAmount_ = 0; breakDelay_ = 0; breaking_ = false;
+    effects_.clear(); deathCause_.clear();
     player_.teleport(spawnPos_.x + 0.5, spawnPos_.y, spawnPos_.z + 0.5);
     player_.vx = player_.vy = player_.vz = 0;
     captureMouse(true);
@@ -202,9 +230,27 @@ void Game::survivalTick(bool wasOnGround, double prevY) {
     else if (player_.inWater) food_.addExhaustion(0.01f * static_cast<float>(moved));
     if (wasOnGround && !player_.onGround && player_.vy > 0) food_.addExhaustion(player_.sprinting ? 0.2f : 0.05f);
     if (food_.food <= 6) player_.sprinting = false;
+    // PlayerEntity.outOfWorld: the void hurts before the fallback teleport in Player::tick
+    if (prevY < -32.0) {
+        hurt(4.0f, &util::DamageSource::OUT_OF_WORLD, false);
+        player_.teleport(spawnPos_.x + 0.5, spawnPos_.y, spawnPos_.z + 0.5);
+        player_.vx = player_.vy = player_.vz = 0;
+    }
+    // potion effects on the player (regeneration / poison / hunger from food)
+    for (size_t i = 0; i < effects_.size();) {
+        PlayerEffect& fx = effects_[i];
+        if (--fx.duration <= 0) { effects_.erase(effects_.begin() + static_cast<long>(i)); continue; }
+        if (fx.potion == &potion::Effects::REGENERATION && fx.duration % (50 / (fx.amplifier + 1)) == 0)
+            health_ = std::min(20.0f, health_ + 1.0f);
+        else if (fx.potion == &potion::Effects::POISON && fx.duration % (25 / (fx.amplifier + 1)) == 0 && health_ > 1.0f)
+            hurt(1.0f, &util::DamageSource::MAGIC, false);
+        else if (fx.potion == &potion::Effects::HUNGER)
+            food_.addExhaustion(0.005f * (fx.amplifier + 1));
+        ++i;
+    }
     const float dh = food_.tick(health_, 20.0f);
     if (dh > 0) health_ = std::min(20.0f, health_ + dh);
-    else if (dh < 0) hurt(-dh);
+    else if (dh < 0) hurt(-dh, &util::DamageSource::STARVE, false);  // starvation must not feed its own exhaustion
 
     // mining: hold the button; progress from the tool and the block's hardness
     const bool attack = mouseCaptured_ && !inventoryOpen_ && settings_.down("key.attack") && targetMob_ < 0;
@@ -223,6 +269,7 @@ void Game::survivalTick(bool wasOnGround, double prevY) {
                 if (canHarvest(tool, s)) dropBlockLoot(s, breakPos_, tool);
                 dropContainer(breakPos_);
                 mc::breakBlock(*world_, breakPos_);
+                damageItem(inv_[selected_], 1);  // ItemStack.damageItem on block break
                 food_.addExhaustion(0.005f);
                 breaking_ = false;
                 breakDelay_ = 5;  // PlayerController.blockHitDelay
@@ -237,7 +284,11 @@ void Game::survivalTick(bool wasOnGround, double prevY) {
     if (edible && mouseCaptured_ && !inventoryOpen_ && settings_.down("key.use")) {
         if (++useTicks_ >= (hn == "dried_kelp" ? 16 : 32)) {
             food_.add(hi.hunger, hi.saturation);
-            if (hn == "golden_apple" || hn == "enchanted_golden_apple") health_ = std::min(20.0f, health_ + 4.0f);
+            if (hn == "golden_apple") addEffect(potion::Effects::REGENERATION, 100, 1);
+            else if (hn == "enchanted_golden_apple") { addEffect(potion::Effects::REGENERATION, 600, 1); addEffect(potion::Effects::ABSORPTION, 600, 1); }
+            else if (hn == "rotten_flesh") addEffect(potion::Effects::HUNGER, 600, 0);
+            else if (hn == "raw_chicken") addEffect(potion::Effects::HUNGER, 600, 0);
+            else if (hn == "pufferfish") { addEffect(potion::Effects::POISON, 1200, 1); addEffect(potion::Effects::NAUSEA, 1200, 0); }
             ItemStack& slot = inv_[selected_];
             if (--slot.count <= 0) slot = {};
             if (hn == "mushroom_stew" || hn == "rabbit_stew" || hn == "beetroot_soup" || hn == "suspicious_stew") giveItem({findItem("bowl"), 1});
@@ -310,11 +361,26 @@ void Game::closeContainer() {
 // Container.slotClick (PICKUP): swap / merge the clicked slot with the cursor stack (right click: half / one).
 // The result slot (45) can only be taken from, and crafting consumes one of each grid ingredient.
 void Game::clickSlot(int slot, bool right) {
+    // Armour slots sit just outside the container panel (49 boots .. 52 helmet)
+    if (slot >= 49 && slot <= 52) {
+        ItemStack& a = armor_[slot - 49];
+        if (cursor_.empty()) {
+            if (!a.empty()) { cursor_ = a; a = {}; }
+        } else if (armorSlotFor(cursor_.id) == slot - 49) {
+            std::swap(a, cursor_);
+        }
+        return;
+    }
+    // Right-click an armour piece in the inventory to equip it (vanilla: right-click / shift-click)
+    if (right && slot < 36 && !inv_[slot].empty()) {
+        const int idx = armorSlotFor(inv_[slot].id);
+        if (idx >= 0) { std::swap(inv_[slot], armor_[idx]); return; }
+    }
     if (slot == 45) {
         const ItemStack out = craftOutput();
         if (out.empty()) return;
         if (!cursor_.empty() && (cursor_.id != out.id || cursor_.count + out.count > itemInfo(out.id).maxStack)) return;
-        cursor_ = {out.id, (cursor_.empty() ? 0 : cursor_.count) + out.count};
+        cursor_ = {out.id, (cursor_.empty() ? 0 : cursor_.count) + out.count, cursor_.damage};
         for (int i = 0; i < craftSize_ * craftSize_; ++i) {
             ItemStack& g = grid_[i];
             if (g.empty()) continue;
@@ -331,7 +397,7 @@ void Game::clickSlot(int slot, bool right) {
     if (screen_ == 2 && slot == 48) {  // furnace result: take only
         ItemStack& o = (*items)[2];
         if (o.empty() || (!cursor_.empty() && (cursor_.id != o.id || cursor_.count + o.count > itemInfo(o.id).maxStack))) return;
-        cursor_ = {o.id, (cursor_.empty() ? 0 : cursor_.count) + o.count};
+        cursor_ = {o.id, (cursor_.empty() ? 0 : cursor_.count) + o.count, cursor_.damage};
         o = {};
         return;
     }
@@ -340,12 +406,12 @@ void Game::clickSlot(int slot, bool right) {
     if (cursor_.empty()) {
         if (s.empty()) return;
         const int take = right ? (s.count + 1) / 2 : s.count;
-        cursor_ = {s.id, take};
+        cursor_ = {s.id, take, s.damage};
         if ((s.count -= take) <= 0) s = {};
-    } else if (s.empty() || s.id == cursor_.id) {
+    } else if (s.empty() || (s.id == cursor_.id && s.damage == cursor_.damage)) {
         const int n = std::min(right ? 1 : cursor_.count, max - (s.empty() ? 0 : s.count));
         if (n <= 0) { if (!right) std::swap(s, cursor_); return; }
-        s = {cursor_.id, (s.empty() ? 0 : s.count) + n};
+        s = {cursor_.id, (s.empty() ? 0 : s.count) + n, cursor_.damage};
         if ((cursor_.count -= n) <= 0) cursor_ = {};
     } else {
         std::swap(s, cursor_);
