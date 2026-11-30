@@ -11,6 +11,8 @@ namespace mc {
 
 // `grid` is w*h stacks, row-major. Returns the result, or an empty stack.
 ItemStack craftResult(const ItemStack* grid, int w, int h);
+// Stonecutting recipes (single input, no grid shape). Returns an empty stack when there is no recipe.
+ItemStack stonecutResult(ItemId input);
 int recipeCount();  // loaded crafting recipes (loads on first use)
 
 // Cooking recipes ("smelting", "blasting", "smoking"): the result for `input`, and its cooking time in ticks.

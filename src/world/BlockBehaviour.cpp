@@ -1,4 +1,5 @@
 #include "world/BlockBehaviour.hpp"
+#include "world/Redstone.hpp"
 
 #include <cmath>
 #include <cstdlib>

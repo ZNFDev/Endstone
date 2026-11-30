@@ -12,6 +12,7 @@
 #include "world/Fluids.hpp"
 #include "world/World.hpp"
 #include "world/gen/Features.hpp"
+#include "world/Redstone.hpp"
 
 namespace mc {
 
@@ -459,6 +460,15 @@ Container* World::container(BlockPos pos) {
     auto& e = containers_[posKey(pos)];
     e.first = pos;
     if (static_cast<int>(e.second.items.size()) < n) e.second.items.resize(static_cast<size_t>(n));
+    if (e.second.items.empty() && e.second.burn == 0 && e.second.cook == 0) {  // generated structure chest: roll its loot table once
+        static const char* kTables[] = {"chests/simple_dungeon", "chests/abandoned_mineshaft", "chests/desert_pyramid",
+                                        "chests/jungle_temple", "chests/stronghold_corridor", "chests/shipwreck_treasure",
+                                        "chests/underwater_ruin_small", "chests/pillager_outpost", "chests/woodland_mansion"};
+        const uint64_t h = static_cast<uint64_t>(posKey(pos)) * 6364136223846793005ULL + 1442695040888963407ULL;
+        const char* table = kTables[(h >> 33) % (sizeof(kTables) / sizeof(kTables[0]))];
+        std::vector<ItemStack> loot = lootDrops(table, BlockId::Air, kNoItem, false, random());
+        for (size_t i = 0; i < e.second.items.size() && i < loot.size(); ++i) e.second.items[i] = loot[i];
+    }
     return &e.second;
 }
 
@@ -485,6 +495,7 @@ void World::scheduleBlockTick(BlockPos pos, int delay) {
 
 void World::tick(int pcx, int pcz, int radius, int skyDarken) {
     ++time_;
+    if (time_ % 2 == 0) redstone::tick(*this);
     skyDarken_ = skyDarken;
 
     // edits since the last tick: fluids next to them start flowing, lava meets water, coral checks its water

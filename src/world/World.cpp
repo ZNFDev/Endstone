@@ -7,6 +7,7 @@
 #include <map>
 
 #include "world/gen/Features.hpp"
+#include "world/Redstone.hpp"
 
 namespace mc {
 
@@ -43,6 +44,7 @@ int decode26(int64_t v) {
 }  // namespace
 
 World::World(int64_t seed) : seed_(seed), generator_(seed) {}
+World::~World() { redstone::forget(*this); }
 
 const Chunk* World::getChunk(int cx, int cz) const {
     auto it = chunks_.find({cx, cz});
@@ -67,6 +69,7 @@ bool World::setBlock(int x, int y, int z, BlockId id) {
     const int lx = x & 15, lz = z & 15;
     if (c->get(lx, y, lz) == id) return true;
     c->set(lx, y, lz, id);
+    redstone::onBlockChanged(*this, x, y, z, id);
 
     if (!inDecoration_) {
         changes_.push_back({x, y, z});

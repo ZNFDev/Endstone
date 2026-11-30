@@ -43,16 +43,19 @@ Texture2D gui(const std::string& name) {
 }
 
 int panelHeight(const HudData& d) { return d.screen == 3 ? 168 : 166; }
+int panelWidth(const HudData& d) { return d.screen == 5 ? 276 : 176; }  // MerchantScreen.xSize
 
 Rectangle survivalPanel(const HudData& d, int s) {
-    const float w = 176.0f * s, h = static_cast<float>(panelHeight(d)) * s;
+    const float w = panelWidth(d) * s, h = static_cast<float>(panelHeight(d)) * s;
     return {(d.screenW - w) / 2, (d.screenH - h) / 2, w, h};
 }
 
 // Container slot positions (PlayerContainer, WorkbenchContainer, AbstractFurnaceContainer, ChestContainer,
 // ShulkerBoxContainer); the item corner, the slot frame being one pixel outside
 Rectangle survivalSlot(const HudData& d, const Rectangle& p, int s, int i) {
+    // MerchantScreen: inventory starts at x=108 (100 px right of the other containers), trade list on the left.
     const int craft = d.screen == 1 ? 3 : 2, invY = d.screen == 3 ? 85 : 84;
+    const int xoff = d.screen == 5 ? 100 : 0;
     int x = 0, y = 0;
     if (i < 9) { x = 8 + i * 18; y = invY + 58; }
     else if (i < 36) { x = 8 + (i - 9) % 9 * 18; y = invY + (i - 9) / 9 * 18; }
@@ -63,23 +66,38 @@ Rectangle survivalSlot(const HudData& d, const Rectangle& p, int s, int i) {
     } else if (i == 45) { x = craft == 3 ? 124 : 154; y = craft == 3 ? 35 : 28; }
     else if (d.screen == 2) { const int k = i - 46; x = k == 2 ? 116 : 56; y = k == 0 ? 17 : k == 1 ? 53 : 35; }
     else { const int k = i - 46; x = 8 + k % 9 * 18; y = 18 + k / 9 * 18; }
-    if (i >= 49 && i <= 52) {
-        if (d.screen == 3) return {p.x - 22.0f * s, p.y + (18 + (i - 49) * 18) * s, 18.0f * s, 18.0f * s};
-        return {p.x + 7.0f * s, p.y + (17 + (i - 49) * 18) * s, 18.0f * s, 18.0f * s};  // vanilla armour slot backgrounds
+    if (i >= 60 && i <= 65) {
+        const int k = i - 60;
+        if (k < 5) return {p.x + 8.0f * s, p.y + (16.0f + k * 20.0f) * s, 90.0f * s, 20.0f * s};  // offer row
+        return {p.x + 219.0f * s, p.y + 36.0f * s, 18.0f * s, 18.0f * s};                        // selected output
     }
-    return {p.x + (x - 1) * s, p.y + (y - 1) * s, 18.0f * s, 18.0f * s};
+    if (i >= 49 && i <= 52) {  // inventory.png armour slots, top (helmet) to bottom (boots)
+        return {p.x + 7.0f * s, p.y + (7.0f + (i - 49) * 18.0f) * s, 18.0f * s, 18.0f * s};
+    }
+    if (i == 53) return {p.x + 76.0f * s, p.y + 61.0f * s, 18.0f * s, 18.0f * s};
+    return {p.x + (x + xoff - 1) * s, p.y + (y - 1) * s, 18.0f * s, 18.0f * s};
 }
 
 bool slotUsed(const HudData& d, int i) {
     if (i < 36) return true;
-    if (i >= 49 && i <= 52) return d.armor != nullptr;
+    if (i >= 60 && i <= 65) return d.trades && (i - 60 < static_cast<int>(d.trades->size()) || i == 65);
+    if (i >= 49 && i <= 52) return d.screen == 0 && d.armor != nullptr;
+    if (i == 53) return d.screen == 0 && d.offhand != nullptr;
     if (i < 46) return d.screen <= 1 && (i == 45 || (i - 36) < (d.screen == 1 ? 9 : 4));
     return d.container && (i - 46) < static_cast<int>(d.container->size());
 }
 
 const ItemStack* slotStack(const HudData& d, int i) {
     if (i < 36) return &(*d.inv)[i];
-    if (i >= 49 && i <= 52) return d.armor ? &(*d.armor)[i - 49] : nullptr;
+    if (i >= 60 && i <= 65) {
+        if (!d.trades) return nullptr;
+        static ItemStack out;
+        if (i == 65) { out = (*d.trades)[static_cast<size_t>(d.tradeSelected)].output; return &out; }
+        if (i - 60 >= static_cast<int>(d.trades->size())) return nullptr;
+        return &(*d.trades)[static_cast<size_t>(i - 60)].input;
+    }
+    if (i >= 49 && i <= 52) return d.armor ? &(*d.armor)[3 - (i - 49)] : nullptr;
+    if (i == 53) return d.offhand;
     if (i < 45) return d.grid ? &(*d.grid)[i - 36] : nullptr;
     if (i == 45) return &d.craftOut;
     return d.container ? &(*d.container)[i - 46] : nullptr;
@@ -129,11 +147,13 @@ void drawStats(const HudData& d, int s) {
             DrawTexturePro(g_icons, {52, 27, 9, 9}, {x, y, 9.0f * s, 9.0f * s}, {0, 0}, 0, {255, 255, 255, a});
         }
     }
-    if (!d.showAir && d.armorPoints > 0) {  // armour bar above the food bar
-        for (int i = 0; i < std::min(20, d.armorPoints); ++i) {
+    if (!d.showAir && d.armorPoints > 0) {  // armour bar above the food bar: 10 icons, 2 points each
+        const int armor = std::clamp(d.armorPoints, 0, 20);
+        for (int i = 0; i < 10; ++i) {
             const float x = right - i * 8 * s - 9 * s;
-            icon(16, 9, x, y - 10 * s);
-            icon(25, 9, x, y - 10 * s);
+            icon(16, 9, x, y - 10 * s);  // empty
+            if (i * 2 + 1 < armor) icon(34, 9, x, y - 10 * s);
+            else if (i * 2 + 1 == armor) icon(25, 9, x, y - 10 * s);
         }
     }
     if (d.showAir) {
@@ -148,7 +168,7 @@ int survivalSlotAt(const HudData& d, Vector2 m) {
     if (!d.inv) return -1;
     const int s = guiScale(d.screenW, d.screenH);
     const Rectangle p = survivalPanel(d, s);
-    const int n = 53 + (d.container ? static_cast<int>(d.container->size()) : 0);
+    const int n = 66 + (d.container ? static_cast<int>(d.container->size()) : 0);
     for (int i = 0; i < n; ++i)
         if (slotUsed(d, i) && CheckCollisionPointRec(m, survivalSlot(d, p, s, i))) return i;
     return -1;
@@ -215,20 +235,22 @@ void draw(const HudData& d, Vector2 mouse) {
         EndBlendMode();
     }
 
-    // Hotbar (widgets.png)
-    const float bx = (d.screenW - 182.0f * s) / 2, by = d.screenH - 22.0f * s;
-    DrawTexturePro(g_widgets, {0, 0, 182, 22}, {bx, by, 182.0f * s, 22.0f * s}, {0, 0}, 0, WHITE);
-    DrawTexturePro(g_widgets, {0, 22, 24, 24}, {bx - 1.0f * s + d.selected * 20.0f * s, by - 1.0f * s, 24.0f * s, 24.0f * s}, {0, 0}, 0, WHITE);
-    for (int i = 0; i < 9; ++i)
-        if (d.hotbar[i] != kNoItem) drawIcon(d, d.hotbar[i], bx + (3 + i * 20) * s, by + 3.0f * s, 16.0f * s);
-    for (int i = 0; i < 9; ++i)
-        if (d.hotbar[i] != kNoItem) {
-            drawCount(d.counts[i], bx + (3 + i * 20) * s, by + 3.0f * s, s);
-            drawDurability(d.hotbar[i], d.hotbarDamage[i], bx + (3 + i * 20) * s, by + 3.0f * s, s);
-        }
-    if (d.survival) drawStats(d, s);
+    // The HUD hotbar and player stats are hidden while a container GUI is open (the GUI draws its own hotbar row).
+    if (!d.inventoryOpen) {
+        const float bx = (d.screenW - 182.0f * s) / 2, by = d.screenH - 22.0f * s;
+        DrawTexturePro(g_widgets, {0, 0, 182, 22}, {bx, by, 182.0f * s, 22.0f * s}, {0, 0}, 0, WHITE);
+        DrawTexturePro(g_widgets, {0, 22, 24, 24}, {bx - 1.0f * s + d.selected * 20.0f * s, by - 1.0f * s, 24.0f * s, 24.0f * s}, {0, 0}, 0, WHITE);
+        for (int i = 0; i < 9; ++i)
+            if (d.hotbar[i] != kNoItem) drawIcon(d, d.hotbar[i], bx + (3 + i * 20) * s, by + 3.0f * s, 16.0f * s);
+        for (int i = 0; i < 9; ++i)
+            if (d.hotbar[i] != kNoItem) {
+                drawCount(d.counts[i], bx + (3 + i * 20) * s, by + 3.0f * s, s);
+                drawDurability(d.hotbar[i], d.hotbarDamage[i], bx + (3 + i * 20) * s, by + 3.0f * s, s);
+            }
+        if (d.survival) drawStats(d, s);
+    }
 
-    if (d.nameTimer > 0 && d.hotbar[d.selected] != kNoItem) {
+    if (!d.inventoryOpen && d.nameTimer > 0 && d.hotbar[d.selected] != kNoItem) {
         const std::string name = itemInfo(d.hotbar[d.selected]).displayName;
         const unsigned char a = static_cast<unsigned char>(255 * std::min(1.0f, d.nameTimer));
         font::draw(name, (d.screenW - font::width(name, s)) / 2, d.screenH - 59 * s, s, {255, 255, 255, a});
@@ -283,7 +305,10 @@ void draw(const HudData& d, Vector2 mouse) {
         auto blit = [&](Texture2D t, float u, float v, float w, float h, float x, float y) {
             DrawTexturePro(t, {u, v, w, h}, {p.x + x * s, p.y + y * s, w * s, h * s}, {0, 0}, 0, WHITE);
         };
-        if (d.screen == 3) {  // generic_54: three container rows on top of the player inventory
+        if (d.screen == 5) {  // MerchantScreen: 276x166 panel (villager2.png is 512x256)
+            const Texture2D t = gui("villager2");
+            if (t.id) blit(t, 0, 0, 276, 166, 0, 0);
+        } else if (d.screen == 3) {  // generic_54: three container rows on top of the player inventory
             const Texture2D t = gui("generic_54");
             blit(t, 0, 0, 176, 3 * 18 + 17, 0, 0);
             blit(t, 0, 126, 176, 96, 0, 3 * 18 + 17);
@@ -294,7 +319,11 @@ void draw(const HudData& d, Vector2 mouse) {
         auto label = [&](const std::string& t, float x, float y) { font::draw(t, static_cast<int>(p.x + x * s), static_cast<int>(p.y + y * s), s, text, false); };
         if (d.screen == 0) label("Crafting", 97, 8);
         else if (d.screen == 1) { label("Crafting", 28, 6); label("Inventory", 8, ys - 94); }
-        else {
+        else if (d.screen == 5) {  // MerchantScreen labels: title over the trade area, "Trades" over the list
+            label(d.title, 187 - font::width(d.title, 1) / 2.0f, 6);
+            label("Trades", 53 - font::width("Trades", 1) / 2.0f, 6);
+            label("Inventory", 107, ys - 94);
+        } else {
             if (d.screen == 2) label(d.title, (176 - font::width(d.title, 1)) / 2.0f, 6);
             else label(d.title, 8, 6);
             label("Inventory", 8, ys - 94);
@@ -309,9 +338,10 @@ void draw(const HudData& d, Vector2 mouse) {
             if (l > 0) blit(t, 176, 14, static_cast<float>(l + 1), 16, 79, 34);
         }
         const int hover = survivalSlotAt(d, mouse);
-        const int n = 53 + (d.container ? static_cast<int>(d.container->size()) : 0);
+        const int n = 66 + (d.container ? static_cast<int>(d.container->size()) : 0);
         for (int i = 0; i < n; ++i) {
             if (!slotUsed(d, i)) continue;
+            if (d.screen == 5 && i >= 60) continue;  // drawn with the trade rows below
             const Rectangle r = survivalSlot(d, p, s, i);
             const ItemStack* st = slotStack(d, i);
             if (st && !st->empty()) drawIcon(d, st->id, r.x + s, r.y + s, 16.0f * s);
@@ -319,11 +349,34 @@ void draw(const HudData& d, Vector2 mouse) {
         }
         for (int i = 0; i < n; ++i) {
             if (!slotUsed(d, i)) continue;
+            if (d.screen == 5 && i >= 60) continue;
             const Rectangle r = survivalSlot(d, p, s, i);
             const ItemStack* st = slotStack(d, i);
             if (st && !st->empty()) {
                 drawCount(st->count, r.x + s, r.y + s, s);
                 drawDurability(st->id, st->damage, r.x + s, r.y + s, s);
+            }
+        }
+        if (d.screen == 5 && d.trades) {  // MerchantScreen: five offer rows on the left, the selected trade on the right
+            for (size_t k = 0; k < d.trades->size() && k < 5; ++k) {
+                const TradeOffer& o = (*d.trades)[k];
+                const Rectangle row = survivalSlot(d, p, s, 60 + static_cast<int>(k));
+                if (static_cast<int>(k) == d.tradeSelected) DrawRectangleRec(row, {255, 255, 255, 70});
+                else if (hover == 60 + static_cast<int>(k)) DrawRectangleRec(row, {255, 255, 255, 110});
+                drawIcon(d, o.input.id, row.x + 4 * s, row.y + 2 * s, 16.0f * s);
+                drawCount(o.input.count, row.x + 4 * s, row.y + 2 * s, s);
+                font::draw(">", static_cast<int>(row.x + 40 * s), static_cast<int>(row.y + 6 * s), s, {64, 64, 64, 255}, false);
+                drawIcon(d, o.output.id, row.x + 68 * s, row.y + 2 * s, 16.0f * s);
+                drawCount(o.output.count, row.x + 68 * s, row.y + 2 * s, s);
+            }
+            if (d.tradeSelected >= 0 && d.tradeSelected < static_cast<int>(d.trades->size())) {
+                const TradeOffer& o = (*d.trades)[static_cast<size_t>(d.tradeSelected)];
+                drawIcon(d, o.input.id, p.x + 137 * s, p.y + 38 * s, 16.0f * s);
+                drawCount(o.input.count, p.x + 137 * s, p.y + 38 * s, s);
+                font::draw(">", static_cast<int>(p.x + 181 * s), static_cast<int>(p.y + 42 * s), s, {64, 64, 64, 255}, false);
+                drawIcon(d, o.output.id, p.x + 221 * s, p.y + 38 * s, 16.0f * s);
+                drawCount(o.output.count, p.x + 221 * s, p.y + 38 * s, s);
+                if (hover == 65) DrawRectangleRec({p.x + 220 * s, p.y + 37 * s, 18.0f * s, 18.0f * s}, {255, 255, 255, 110});
             }
         }
         if (!d.cursor.empty()) {

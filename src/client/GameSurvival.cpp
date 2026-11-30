@@ -165,6 +165,7 @@ void Game::die() {
     }
     for (ItemStack& a : armor_)  // dead players drop their armour as well
         if (!a.empty()) { spawnDrop(a, player_.x, player_.y + 1.32, player_.z, 0, 0.2, 0); a = {}; }
+    if (!offhand_.empty()) { spawnDrop(offhand_, player_.x, player_.y + 1.32, player_.z, 0, 0.2, 0); offhand_ = {}; }
     for (ItemStack& g : grid_)
         if (!g.empty()) { spawnDrop(g, player_.x, player_.y + 1.32, player_.z, 0, 0.2, 0); g = {}; }
     if (!cursor_.empty()) spawnDrop(cursor_, player_.x, player_.y + 1.32, player_.z, 0, 0.2, 0);
@@ -310,7 +311,12 @@ void Game::survivalTick(bool wasOnGround, double prevY) {
 ItemStack Game::craftOutput() const {
     std::array<ItemStack, 9> g{};
     for (int i = 0; i < craftSize_ * craftSize_; ++i) g[i] = grid_[i];
-    return craftResult(g.data(), craftSize_, craftSize_);
+    ItemStack out = craftResult(g.data(), craftSize_, craftSize_);
+    if (!out.empty()) return out;
+    // Stonecutting: a single ingredient in any slot of the crafting grid
+    for (int i = 0; i < craftSize_ * craftSize_; ++i)
+        if (!g[i].empty()) { out = stonecutResult(g[i].id); if (!out.empty()) return out; }
+    return {};
 }
 
 // Back to the inventory (or the ground) go the crafting grid and the cursor stack, like Container.onContainerClosed
@@ -368,13 +374,43 @@ void Game::closeContainer() {
 
 // Container.slotClick (PICKUP): swap / merge the clicked slot with the cursor stack (right click: half / one).
 // The result slot (45) can only be taken from, and crafting consumes one of each grid ingredient.
-void Game::clickSlot(int slot, bool right) {
-    // Armour slots sit just outside the container panel (49 boots .. 52 helmet)
+bool Game::openTrade(size_t entityIndex) {
+    if (entityIndex >= entities_.size()) return false;
+    static const char* kProfessions[] = {"farmer", "librarian", "blacksmith", "priest", "butcher"};
+    tradeOffers_ = tradesFor(kProfessions[entityIndex % 5]);
+    tradeTarget_ = static_cast<int>(entityIndex);
+    screen_ = 5;
+    inventoryOpen_ = true;
+    captureMouse(false);
+    return true;
+}
+
+void Game::clickSlot(int slot, bool right, bool shift) {
+    if (screen_ == 5 && slot >= 60 && slot <= 64) {  // select a trade offer
+        if (slot - 60 < static_cast<int>(tradeOffers_.size())) tradeSelected_ = slot - 60;
+        return;
+    }
+    if (screen_ == 5 && slot == 65) {  // perform the selected trade
+        if (tradeSelected_ < 0 || tradeSelected_ >= static_cast<int>(tradeOffers_.size())) return;
+        TradeOffer& o = tradeOffers_[static_cast<size_t>(tradeSelected_)];
+        if (o.uses >= o.maxUses) return;
+        const ItemStack& held = cursor_;
+        if (held.id != o.input.id || held.count < o.input.count) return;
+        cursor_.count -= o.input.count;
+        if (cursor_.count <= 0) cursor_ = {};
+        if (!giveItem(o.output)) throwItem(o.output);
+        ++o.uses;
+        return;
+    }
+    // Offhand slot (53) accepts any item.
+    if (slot == 53) { std::swap(offhand_, cursor_); return; }
+    // Armour slots: 49 helmet, 50 chest, 51 legs, 52 boots (armor_ is boots..helmet).
     if (slot >= 49 && slot <= 52) {
-        ItemStack& a = armor_[slot - 49];
+        const int ai = 52 - slot;
+        ItemStack& a = armor_[static_cast<size_t>(ai)];
         if (cursor_.empty()) {
             if (!a.empty()) { cursor_ = a; a = {}; }
-        } else if (armorSlotFor(cursor_.id) == slot - 49) {
+        } else if (armorSlotFor(cursor_.id) == ai) {
             std::swap(a, cursor_);
         }
         return;
@@ -383,6 +419,30 @@ void Game::clickSlot(int slot, bool right) {
     if (right && slot < 36 && !inv_[slot].empty()) {
         const int idx = armorSlotFor(inv_[slot].id);
         if (idx >= 0) { std::swap(inv_[slot], armor_[idx]); return; }
+    }
+    if (shift && slot == 45) {  // shift-click the crafting result: craft into the inventory
+        for (int n = 0; n < 64; ++n) {
+            const ItemStack out = craftOutput();
+            if (out.empty() || !giveItem(out)) break;
+            for (int i = 0; i < craftSize_ * craftSize_; ++i) {
+                ItemStack& g = grid_[i];
+                if (g.empty()) continue;
+                const std::string gn = itemInfo(g.id).name;
+                const ItemId keep = (gn == "milk_bucket" || gn == "water_bucket" || gn == "lava_bucket") ? findItem("bucket")
+                                  : gn == "honey_bottle" ? findItem("glass_bottle") : kNoItem;
+                if (--g.count <= 0) g = {};
+                if (keep != kNoItem && !giveItem({keep, 1})) throwItem({keep, 1});
+            }
+        }
+        return;
+    }
+    if (shift && slot < 36 && !inv_[slot].empty()) {  // quick move into the crafting grid / container
+        ItemStack& s0 = inv_[slot];
+        for (int i = 0; i < craftSize_ * craftSize_; ++i)
+            if (grid_[i].empty()) { grid_[i] = s0; s0 = {}; return; }
+        std::vector<ItemStack>* items = openItems();
+        if (items) for (ItemStack& it : *items) if (it.empty()) { it = s0; s0 = {}; return; }
+        return;
     }
     if (slot == 45) {
         const ItemStack out = craftOutput();

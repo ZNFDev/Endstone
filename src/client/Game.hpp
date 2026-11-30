@@ -22,6 +22,7 @@
 #include <memory>
 #include "entity/Player.hpp"
 #include "world/Survival.hpp"
+#include "world/Trading.hpp"
 #include "util/DamageSource.hpp"
 #include "potion/Effects.hpp"
 #include "world/World.hpp"
@@ -45,7 +46,8 @@ struct GameConfig {
     bool fly = false;
     std::string assets;           // path of the unpacked resource pack (default: search ./assets)
     std::string worldName;        // save folder name (default: "New World")
-    bool testInventory = false;   // dev: open the inventory at start (screenshots)
+    bool testInventory = false;   // dev: open the creative inventory at start (screenshots)
+    bool testSurvivalInventory = false;  // dev: open the survival inventory at start (screenshots)
     int testInventoryRow = 0;     // dev: first inventory row shown
     float gamma = 0.0f;           // brightness option (G cycles it in game)
     bool testEdit = false;        // dev: break 3 blocks ahead during a screenshot run
@@ -65,6 +67,7 @@ struct GameConfig {
     bool testIllusioner = false;  // dev: an invisible illusioner with its four mirror copies in front of the player
     std::string testMob;          // dev: spawn this one mob ("zombie", "cow", ...) on a stone pad in front of the player
     float testMobDist = 4.5f;     // dev: distance of the --test-mob subject
+    float testMobYaw = 0.0f;      // dev: extra yaw on the --test-mob subject for side profile QA
     bool testMobs = false;        // dev: one of each animal in front of the player
     bool testDrops = false;       // dev: dropped item entities of blocks and flat items in front of the player
     bool testFangs = false;       // dev: evoker fangs biting in front of the player
@@ -72,6 +75,8 @@ struct GameConfig {
     bool testVoid = false;        // dev: drop the player into the void to QA void damage / respawn
     bool testDeath = false;       // dev: kill the player to QA the death screen and cause
     bool testParticles = false;   // dev: particle burst in front of the player
+    bool testRedstone = false;    // dev: lever -> wire -> lamp circuit
+    bool testTrade = false;       // dev: villager with the trading screen open
     std::string holdItem;         // dev: put this item in the selected hotbar slot (hand rendering screenshots)
 };
 
@@ -145,19 +150,23 @@ private:
     void die();
     void respawn();
     void survivalTick(bool wasOnGround, double prevY);
-    void clickSlot(int slot, bool right);
+    void clickSlot(int slot, bool right, bool shift = false);
+    bool openTrade(size_t entityIndex);
     void drawDrops(float alpha);
     void drawBreakOverlay();
     bool creative_ = false, dead_ = false, breaking_ = false;
     std::array<ItemStack, 36> inv_{};
     std::array<ItemStack, 4> armor_{};  // 0 boots, 1 leggings, 2 chestplate, 3 helmet
+    ItemStack offhand_{};               // offhand slot (inventory 53 / F swap)
     std::array<ItemStack, 9> grid_{};  // crafting grid (2x2 in the inventory, 3x3 at a crafting table)
     int craftSize_ = 2;
     int screen_ = 0;                   // HudData::screen of the open inventory
     BlockPos containerPos_{};
     bool enderOpen_ = false;
     std::string containerTitle_, furnaceGui_ = "furnace";
-    std::vector<ItemStack> ender_ = std::vector<ItemStack>(27);  // the player's ender chest
+    std::vector<ItemStack> ender_ = std::vector<ItemStack>(27);
+    std::vector<TradeOffer> tradeOffers_;
+    int tradeTarget_ = -1, tradeSelected_ = 0;  // the player's ender chest
     std::vector<ItemStack>* openItems();
     bool openContainer(BlockPos pos);
     void dropContainer(BlockPos pos);

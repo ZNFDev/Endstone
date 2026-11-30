@@ -64,6 +64,7 @@ int main(int argc, char** argv) {
         else if (a == "--raise") cfg.raise = std::atof(next());
         else if (a == "--screenshot") cfg.screenshotPath = next();
         else if (a == "--test-inventory") cfg.testInventory = true;
+        else if (a == "--test-survival-inventory") cfg.testSurvivalInventory = true;
         else if (a == "--inventory-row") { cfg.testInventory = true; cfg.testInventoryRow = std::atoi(next()); }
         else if (a == "--test-edit") cfg.testEdit = true;
         else if (a == "--test-build") cfg.testBuild = true;
@@ -75,12 +76,15 @@ int main(int argc, char** argv) {
         else if (a == "--test-illusioner") cfg.testIllusioner = true;
         else if (a == "--test-mob") cfg.testMob = next();
         else if (a == "--mob-dist") cfg.testMobDist = static_cast<float>(std::atof(next()));
+        else if (a == "--mob-yaw") cfg.testMobYaw = static_cast<float>(std::atof(next()));
         else if (a == "--test-drops") cfg.testDrops = true;
         else if (a == "--test-fangs") cfg.testFangs = true;
         else if (a == "--test-gear") cfg.testGear = true;
         else if (a == "--test-void") cfg.testVoid = true;
         else if (a == "--test-death") cfg.testDeath = true;
         else if (a == "--test-particles") cfg.testParticles = true;
+        else if (a == "--test-redstone") cfg.testRedstone = true;
+        else if (a == "--test-trade") cfg.testTrade = true;
         else if (a == "--hold") cfg.holdItem = next();
         else if (a == "--test-boom") cfg.testBoom = true;
         else if (a == "--menu") cfg.menu = next();

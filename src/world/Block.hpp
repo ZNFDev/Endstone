@@ -56,7 +56,7 @@ constexpr Tile kNoTile = 0xFFFF;
 enum class RenderShape : uint8_t { None, Cube, Cross, Liquid, Layer, Flat, Wall, Model };
 
 // Which colour is multiplied into a face.
-enum class Tint : uint8_t { None, Grass, Foliage, BirchFoliage, SpruceFoliage, Water, LilyPad };
+enum class Tint : uint8_t { None, Grass, Foliage, BirchFoliage, SpruceFoliage, Water, LilyPad, Redstone };
 
 struct BlockInfo {
     const char* name = "";
@@ -87,6 +87,7 @@ struct BlockInfo {
     bool replaceable = false, liquid = false, flammable = false, requiresTool = false;
     bool materialSolid = false, materialBlocksMovement = false, materialOpaque = false, pushDestroys = false;
     uint8_t lightEmission = 0;   // block light emitted (Block.getLightValue: torches 14, lava 15...)
+    uint8_t tintPower = 0;       // redstone wire power for its vanilla power-based colour
     // Per-face textures (log ends, mushroom caps vs pores...). When set, they replace top/bottom/side.
     bool perFace = false;
     Tile faceTile[6] = {0, 0, 0, 0, 0, 0};  // indexed by Face (down, up, north, south, west, east)

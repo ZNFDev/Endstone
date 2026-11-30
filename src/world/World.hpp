@@ -17,6 +17,7 @@ namespace mc {
 class World {
 public:
     explicit World(int64_t seed);
+    ~World();
 
     int64_t seed() const { return seed_; }
     const gen::OverworldGenerator& generator() const { return generator_; }

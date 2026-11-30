@@ -283,6 +283,15 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
     }
     if (m.type == MobType::Husk) M = M * S(1.0625f, 1.0625f, 1.0625f);
     if (m.type == MobType::WitherSkeleton) M = M * S(1.2f, 1.2f, 1.2f);
+    if (m.type == MobType::PolarBear) M = M * S(1.2f, 1.2f, 1.2f);  // PolarBearRenderer.preRenderCallback
+    if (m.type == MobType::Horse) M = M * S(1.1f, 1.1f, 1.1f);      // AbstractHorseRenderer scales
+    if (m.type == MobType::Donkey) M = M * S(0.87f, 0.87f, 0.87f);
+    if (m.type == MobType::Mule) M = M * S(0.92f, 0.92f, 0.92f);
+    if (m.type == MobType::Llama) M = M * S(0.7f, 0.7f, 0.7f);
+    if (m.type == MobType::Phantom) {  // PhantomRenderer: pitch the whole body, then scale and lift it
+        M = M * R(m.pitch * kPi / 180.0f, 0);
+        M = M * S(1.15f, 1.15f, 1.15f) * T(0, 1.3125f, 0.1875f);
+    }
     if (m.child) M = M * S(0.5f, 0.5f, 0.5f);  // AgeableModel: babies are half-size models
     M = M * T(0, -1.501f, 0);
     if (m.type == MobType::Rabbit) M = M * S(0.6f, 0.6f, 0.6f) * T(0, 1.0f, 0);  // RabbitModel.render (adult)
@@ -527,37 +536,154 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
             spider(parts, headPitch, headYaw, swing, swingAmt);
             eyes = true;
             break;
-        // ---- phase 3: the rest of the overworld (simple box models on the vanilla entity textures) ----
-        case MobType::Wolf: case MobType::Ocelot: case MobType::Panda: case MobType::PolarBear: {
-            texture = m.type == MobType::Wolf ? "wolf/wolf" : m.type == MobType::Ocelot ? "cat/ocelot"
-                    : m.type == MobType::Panda ? "panda/panda" : "bear/polarbear";
-            const float s = m.type == MobType::PolarBear ? 1.4f : m.type == MobType::Panda ? 1.3f : 1.0f;
-            parts.push_back({{{-4, -4, -6, 8, 8, 6, 0, 0}}, {0, 12 * s, -8 * s}, {headPitch, headYaw, 0}});
-            parts.push_back({{{-5, -8, -7, 10, 16, 8, 28, 8}}, {0, 11 * s, 2 * s}, {kPi / 2, 0, 0}});
-            legs(parts, 12 * s, swing, swingAmt);
+        case MobType::Wolf: {  // WolfModel
+            texture = "wolf/wolf";
+            texW = 64; texH = 32;
+            const float a = std::cos(swing * 0.6662f) * 1.4f * swingAmt, b = -a;
+            parts.push_back({{{-2, -3, -2, 6, 6, 4, 0, 0}, {-2, -5, 0, 2, 2, 1, 16, 14}, {2, -5, 0, 2, 2, 1, 16, 14}, {-0.5f, 0, -5, 3, 3, 4, 0, 10}}, {-1, 13.5f, -7}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-3, -2, -3, 6, 9, 6, 18, 14}}, {0, 14, 2}, {kPi / 2, 0, 0}});
+            parts.push_back({{{-3, -3, -3, 8, 6, 7, 21, 0}}, {-1, 14, -3}, {kPi / 2, 0, 0}});
+            parts.push_back({{{0, 0, -1, 2, 8, 2, 0, 18}}, {-2.5f, 16, 7}, {a, 0, 0}});
+            parts.push_back({{{0, 0, -1, 2, 8, 2, 0, 18}}, {0.5f, 16, 7}, {b, 0, 0}});
+            parts.push_back({{{0, 0, -1, 2, 8, 2, 0, 18}}, {-2.5f, 16, -4}, {b, 0, 0}});
+            parts.push_back({{{0, 0, -1, 2, 8, 2, 0, 18}}, {0.5f, 16, -4}, {a, 0, 0}});
+            parts.push_back({{{0, 0, -1, 2, 8, 2, 9, 18}}, {-1, 12, 8}, {ageT, a, 0}});
             break;
         }
-        case MobType::Horse: case MobType::Donkey: case MobType::Mule: case MobType::Llama: {
-            texture = m.type == MobType::Llama ? "llama/creamy" : "horse/horse_brown";
-            parts.push_back({{{-3, -6, -4, 6, 8, 5, 0, 0}}, {0, 22, -10}, {headPitch, headYaw, 0}});
-            parts.push_back({{{-3, -10, -3, 6, 12, 3, 0, 16}}, {0, 18, -6}, {0.5f, 0, 0}});  // neck
-            parts.push_back({{{-5, -10, -8, 10, 18, 9, 0, 36}}, {0, 16, 2}, {kPi / 2, 0, 0}});
-            legs(parts, 16, swing, swingAmt);
+        case MobType::Ocelot: {  // OcelotModel
+            texture = "cat/ocelot";
+            texW = 64; texH = 32;
+            const float a = std::cos(swing * 0.6662f) * swingAmt, b = -a;
+            parts.push_back({{{-2.5f, -2, -3, 5, 4, 5, 0, 0}, {-1.5f, 0, -4, 3, 2, 2, 0, 24}, {-2, -3, 0, 1, 1, 2, 0, 10}, {1, -3, 0, 1, 1, 2, 6, 10}}, {0, 15, -9}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-2, 3, -8, 4, 16, 6, 20, 0}}, {0, 12, -10}, {kPi / 2, 0, 0}});
+            parts.push_back({{{-0.5f, 0, 0, 1, 8, 1, 0, 15}}, {0, 15, 8}, {0.9f, 0, 0}});
+            parts.push_back({{{-0.5f, 0, 0, 1, 8, 1, 4, 15}}, {0, 20, 14}, {1.7278761f + kPi / 4 * std::cos(swing) * swingAmt, 0, 0}});
+            parts.push_back({{{-1, 0, 1, 2, 6, 2, 8, 13}}, {1.1f, 18, 5}, {a, 0, 0}});
+            parts.push_back({{{-1, 0, 1, 2, 6, 2, 8, 13}}, {-1.1f, 18, 5}, {b, 0, 0}});
+            parts.push_back({{{-1, 0, 0, 2, 10, 2, 40, 0}}, {1.2f, 14.1f, -5}, {b, 0, 0}});
+            parts.push_back({{{-1, 0, 0, 2, 10, 2, 40, 0}}, {-1.2f, 14.1f, -5}, {a, 0, 0}});
             break;
         }
-        case MobType::Dolphin: case MobType::TropicalFish: case MobType::Pufferfish: {
-            texture = m.type == MobType::Dolphin ? "dolphin" : m.type == MobType::Pufferfish ? "fish/pufferfish" : "fish/tropical_a";
-            const float sc = m.type == MobType::Dolphin ? 1.6f : 1.0f;
-            parts.push_back({{{-4, -4, -8, 8, 8, 16, 0, 0}}, {0, 12, 0}, {0, 0, 0}});
-            parts.push_back({{{-2, -2, -3, 4, 4, 3, 0, 24}}, {0, 12, -8 * sc}, {headPitch, headYaw, 0}});
-            parts.push_back({{{-1, -4, 8, 2, 8, 6, 0, 40}}, {0, 12, 8 * sc}, {0, 0, 0}});  // tail
+        case MobType::Panda: {  // PandaModel
+            texture = "panda/panda";
+            texW = 64; texH = 64;
+            const float a = std::cos(swing * 0.6662f) * 1.4f * swingAmt, b = -a;
+            parts.push_back({{{-6.5f, -5, -4, 13, 10, 9, 0, 6}, {-3.5f, 0, -6, 7, 5, 2, 45, 16}, {-8.5f, -8, -1, 5, 4, 1, 52, 25}, {3.5f, -8, -1, 5, 4, 1, 52, 25}}, {0, 11.5f, -17}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-9.5f, -13, -6.5f, 19, 26, 13, 0, 25}}, {0, 10, 0}, {kPi / 2, 0, 0}});
+            parts.push_back({{{-3, 0, -3, 6, 9, 6, 40, 0}}, {-5.5f, 15, 9}, {a, 0, 0}});
+            parts.push_back({{{-3, 0, -3, 6, 9, 6, 40, 0}}, {5.5f, 15, 9}, {b, 0, 0}});
+            parts.push_back({{{-3, 0, -3, 6, 9, 6, 40, 0}}, {-5.5f, 15, -9}, {b, 0, 0}});
+            parts.push_back({{{-3, 0, -3, 6, 9, 6, 40, 0}}, {5.5f, 15, -9}, {a, 0, 0}});
             break;
         }
-        case MobType::Turtle: {
+        case MobType::PolarBear: {  // PolarBearModel
+            texture = "bear/polarbear";
+            texW = 128; texH = 64;
+            const float a = std::cos(swing * 0.6662f) * 1.4f * swingAmt, b = -a;
+            parts.push_back({{{-3.5f, -3, -3, 7, 7, 7, 0, 0}, {-2.5f, 1, -6, 5, 3, 3, 0, 44}, {-4.5f, -4, -1, 2, 2, 1, 26, 0}, {2.5f, -4, -1, 2, 2, 1, 26, 0, 0, true}}, {0, 10, -16}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-5, -13, -7, 14, 14, 11, 0, 19}, {-4, -25, -7, 12, 12, 10, 39, 0}}, {-2, 9, 12}, {kPi / 2, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 10, 8, 50, 22}}, {-3.5f, 14, 6}, {a, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 10, 8, 50, 22}}, {3.5f, 14, 6}, {b, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 10, 6, 50, 40}}, {-2.5f, 14, -7}, {b, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 10, 6, 50, 40}}, {2.5f, 14, -7}, {a, 0, 0}});
+            break;
+        }
+        case MobType::Horse: case MobType::Donkey: case MobType::Mule: {  // HorseModel
+            texW = 64; texH = 64;
+            if (m.type == MobType::Donkey) texture = "horse/donkey";
+            else if (m.type == MobType::Mule) texture = "horse/mule";
+            else {
+                static const std::map<std::string, std::string> kHorse = {{"white", "horse_white"}, {"creamy", "horse_creamy"}, {"chestnut", "horse_chestnut"},
+                                                                          {"brown", "horse_brown"}, {"black", "horse_black"}, {"gray", "horse_gray"},
+                                                                          {"dark_brown", "horse_darkbrown"}};
+                const auto it = kHorse.find(m.color);
+                texture = "horse/" + (it == kHorse.end() ? std::string("horse_brown") : it->second);
+            }
+            const float a = std::cos(swing * 0.6662f) * swingAmt;
+            Part tail{{{-1.5f, 0, 0, 3, 14, 4, 42, 36}}, {0, -5, 2}, {kPi / 6, 0, 0}};
+            parts.push_back({{{-5, -8, -17, 10, 10, 22, 0, 32, 0.05f}}, {0, 11, 5}, {0, 0, 0}, {tail}});
+            const float yy = std::clamp(headYaw, -0.3490659f, 0.3490659f);
+            parts.push_back({{{-2.05f, -6, -2, 4, 12, 7, 0, 35}, {-3, -11, -2, 6, 5, 7, 0, 13}, {-1, -11, 5.01f, 2, 16, 2, 56, 36},
+                              {-2, -11, -7, 4, 5, 5, 0, 25}, {2, -9, -6, 1, 2, 2, 29, 5}, {-3, -9, -6, 1, 2, 2, 29, 5}},
+                             {0, 4, -12}, {kPi / 6 + headPitch, yy, 0}});
+            parts.push_back({{{-3, -1.01f, -1, 4, 11, 4, 48, 21, 0, true}}, {4, 14, 7}, {0.5f * a, 0, 0}});
+            parts.push_back({{{-1, -1.01f, -1, 4, 11, 4, 48, 21}}, {-4, 14, 7}, {-0.5f * a, 0, 0}});
+            parts.push_back({{{-3, -1.01f, -1.9f, 4, 11, 4, 48, 21, 0, true}}, {4, 6, -12}, {-0.8f * a, 0, 0}});
+            parts.push_back({{{-1, -1.01f, -1.9f, 4, 11, 4, 48, 21}}, {-4, 6, -12}, {0.8f * a, 0, 0}});
+            break;
+        }
+        case MobType::Llama: {  // LlamaModel
+            texture = "llama/" + m.color;
+            if (texture != "llama/brown" && texture != "llama/creamy" && texture != "llama/gray" && texture != "llama/white") texture = "llama/creamy";
+            texW = 128; texH = 64;
+            const float a = std::cos(swing * 0.6662f) * 1.4f * swingAmt, b = -a;
+            parts.push_back({{{-2, -14, -10, 4, 4, 9, 0, 0}, {-4, -16, -6, 8, 18, 6, 0, 14}, {-4, -19, -4, 3, 3, 2, 17, 0}, {1, -19, -4, 3, 3, 2, 17, 0}}, {0, 7, -6}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-6, -10, -7, 12, 18, 10, 29, 0}}, {0, 5, 2}, {kPi / 2, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 14, 4, 29, 29}}, {-3.5f, 10, 6}, {a, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 14, 4, 29, 29}}, {3.5f, 10, 6}, {b, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 14, 4, 29, 29}}, {-3.5f, 10, -5}, {b, 0, 0}});
+            parts.push_back({{{-2, 0, -2, 4, 14, 4, 29, 29}}, {3.5f, 10, -5}, {a, 0, 0}});
+            break;
+        }
+        case MobType::Dolphin: {  // DolphinModel
+            texture = "dolphin";
+            texW = 64; texH = 64;
+            const float swim = std::cos(ageT * 0.3f) * 0.1f;
+            Part tailFin{{{0, 0, 8, 1, 4, 5, 51, 0}}, {0, 0, 0}, {kPi / 3, 0, 0}};
+            Part rightFin{{{-0.5f, -4, 0, 1, 4, 7, 48, 20, 0, true}}, {2, -2, 4}, {kPi / 3, 0, 2.0943952f}};
+            Part leftFin{{{-0.5f, -4, 0, 1, 4, 7, 48, 20}}, {-2, -2, 4}, {kPi / 3, 0, -2.0943952f}};
+            Part tail{{{-2, -2.5f, 0, 4, 5, 11, 0, 19}}, {0, -2.5f, 11}, {-0.10471976f - swim, 0, 0}};
+            Part head{{{-4, -3, -3, 8, 7, 6, 0, 0}, {-1, 2, -7, 2, 2, 4, 0, 13}}, {0, -4, -3}, {0, 0, 0}};
+            Part body{{{-4, -7, 0, 8, 7, 13, 22, 0}}, {0, 22, -5}, {headPitch - 0.05f - swim, headYaw, 0}};
+            body.children.push_back(tailFin);
+            body.children.push_back(rightFin);
+            body.children.push_back(leftFin);
+            tail.children.push_back(Part{{{-5, -0.5f, 0, 10, 1, 6, 19, 20}}, {0, 0, 9}, {-2 * swim, 0, 0}});
+            body.children.push_back(tail);
+            body.children.push_back(head);
+            parts.push_back(body);
+            break;
+        }
+        case MobType::TropicalFish: {  // TropicalFishAModel
+            texture = "fish/tropical_a";
+            texW = 32; texH = 32;
+            const float tailA = -(m.inWater ? 1.0f : 1.5f) * 0.45f * std::sin(0.6f * ageT);
+            parts.push_back({{{-1, -1.5f, -3, 2, 3, 6, 0, 0}}, {0, 22, 0}, {0, 0, 0}});
+            parts.push_back({{{0, -1.5f, 0, 0, 3, 6, 22, -6}}, {0, 22, 3}, {0, tailA, 0}});
+            parts.push_back({{{-2, -1, 0, 2, 2, 0, 2, 16}}, {-1, 22.5f, 0}, {0, kPi / 4, 0}});
+            parts.push_back({{{0, -1, 0, 2, 2, 0, 2, 12}}, {1, 22.5f, 0}, {0, -kPi / 4, 0}});
+            parts.push_back({{{0, -3, 0, 0, 3, 6, 10, -5}}, {0, 20.5f, -3}, {0, 0, 0}});
+            break;
+        }
+        case MobType::Pufferfish: {  // PufferFishBigModel
+            texture = "fish/pufferfish";
+            texW = 32; texH = 32;
+            const float finA = std::sin(ageT * 0.2f) * 0.4f;
+            parts.push_back({{{-4, -8, -4, 8, 8, 8, 0, 0}}, {0, 22, 0}, {0, 0, 0}});
+            parts.push_back({{{-2, 0, -1, 2, 1, 2, 24, 0}}, {-4, 15, -2}, {0, 0, -0.2f + finA}});
+            parts.push_back({{{0, 0, -1, 2, 1, 2, 24, 3}}, {4, 15, -2}, {0, 0, 0.2f - finA}});
+            parts.push_back({{{-4, -1, 0, 8, 1, 0, 15, 17}}, {0, 14, -4}, {kPi / 4, 0, 0}});
+            parts.push_back({{{-4, -1, 0, 8, 1, 1, 14, 16}}, {0, 14, 0}, {0, 0, 0}});
+            parts.push_back({{{-4, -1, 0, 8, 1, 0, 23, 18}}, {0, 14, 4}, {-kPi / 4, 0, 0}});
+            parts.push_back({{{-1, -8, 0, 1, 8, 0, 5, 17}}, {-4, 22, -4}, {0, -kPi / 4, 0}});
+            parts.push_back({{{0, -8, 0, 1, 8, 0, 1, 17}}, {4, 22, -4}, {0, kPi / 4, 0}});
+            parts.push_back({{{-4, 0, 0, 8, 1, 0, 15, 20}}, {0, 22, -4}, {-kPi / 4, 0, 0}});
+            parts.push_back({{{-4, 0, 0, 8, 1, 0, 15, 20}}, {0, 22, 0}, {0, 0, 0}});
+            parts.push_back({{{-4, 0, 0, 8, 1, 0, 15, 20}}, {0, 22, 4}, {kPi / 4, 0, 0}});
+            parts.push_back({{{-1, -8, 0, 1, 8, 0, 9, 17}}, {-4, 22, 4}, {0, kPi / 4, 0}});
+            parts.push_back({{{0, -8, 0, 1, 8, 0, 9, 17}}, {4, 22, 4}, {0, -kPi / 4, 0}});
+            break;
+        }
+        case MobType::Turtle: {  // TurtleModel
             texture = "turtle/big_sea_turtle";
-            parts.push_back({{{-6, -2, -8, 12, 4, 16, 0, 0}}, {0, 6, 0}, {0, 0, 0}});  // shell
-            parts.push_back({{{-2, -2, -4, 4, 4, 4, 0, 20}}, {0, 6, -10}, {headPitch, headYaw, 0}});
-            legs(parts, 6, swing, swingAmt);
+            texW = 128; texH = 64;
+            const float fl = std::cos(swing * 0.6662f * 0.6f) * 0.5f * swingAmt;
+            parts.push_back({{{-3, -1, -3, 6, 5, 6, 3, 0}}, {0, 19, -10}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-9.5f, 3, -10, 19, 20, 6, 7, 37}, {-5.5f, 3, -13, 11, 18, 3, 31, 1}}, {0, 11, -10}, {kPi / 2, 0, 0}});
+            parts.push_back({{{-2, 0, 0, 4, 1, 10, 1, 23}}, {-3.5f, 22, 11}, {fl, 0, 0}});
+            parts.push_back({{{-2, 0, 0, 4, 1, 10, 1, 12}}, {3.5f, 22, 11}, {-fl, 0, 0}});
+            parts.push_back({{{-13, 0, -2, 13, 1, 5, 27, 30}}, {-5, 21, -4}, {0, 0, -fl}});
+            parts.push_back({{{0, 0, -2, 13, 1, 5, 27, 24}}, {5, 21, -4}, {0, 0, fl}});
             break;
         }
         case MobType::CaveSpider: {
@@ -578,25 +704,95 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
                 parts.push_back({{{-2, -2, -2, 4, 4, 3, 0, 0}}, {0.0f, 4.0f, static_cast<float>(-4 + i * 3)}, {0, 0, 0}});
             break;
         }
-        case MobType::Guardian: {
+        case MobType::Guardian: {  // GuardianModel
             texture = "guardian";
-            parts.push_back({{{-8, -8, -8, 16, 16, 16, 0, 0}}, {0, 12, 0}, {headPitch, headYaw, 0}});
-            parts.push_back({{{-2, -2, -1, 4, 4, 2, 0, 32}}, {0, 12, -9}, {0, 0, 0}});  // eye
+            texW = 64; texH = 64;
+            Part body;
+            body.boxes = {{-6, 10, -8, 12, 12, 16, 0, 0}, {-8, 10, -6, 2, 12, 12, 0, 28},
+                          {6, 10, -6, 2, 12, 12, 0, 28, 0, true}, {-6, 8, -6, 12, 2, 12, 16, 40},
+                          {-6, 22, -6, 12, 2, 12, 16, 40}};
+            body.angle = {headPitch, headYaw, 0};
+            static const float ax[12] = {1.75f, 0.25f, 0, 0, 0.5f, 0.5f, 0.5f, 0.5f, 1.25f, 0.75f, 0, 0};
+            static const float ay[12] = {0, 0, 0, 0, 0.25f, 1.75f, 1.25f, 0.75f, 0, 0, 0, 0};
+            static const float az[12] = {0, 0, 0.25f, 1.75f, 0, 0, 0, 0, 0, 0, 0.75f, 1.25f};
+            static const float px[12] = {0, 0, 8, -8, -8, 8, 8, -8, 0, 0, 8, -8};
+            static const float py[12] = {-8, -8, -8, -8, 0, 0, 0, 0, 8, 8, 8, 8};
+            static const float pz[12] = {8, -8, 0, 0, -8, -8, 8, 8, 8, -8, 0, 0};
+            for (int i = 0; i < 12; ++i) {
+                const float spread = 1.0f + std::cos(ageT * 1.5f + i) * 0.01f;
+                Part s;
+                s.boxes = {{-1, -4.5f, -1, 2, 9, 2, 0, 0}};
+                s.angle = {kPi * ax[i], kPi * ay[i], kPi * az[i]};
+                s.rp = {px[i] * spread, 16 + py[i] * spread, pz[i] * spread};
+                body.children.push_back(s);
+            }
+            Part eye;
+            eye.boxes = {{-1, 15, 0, 2, 2, 1, 8, 0}};
+            eye.rp = {0, 0, -8.25f};
+            body.children.push_back(eye);
+            const float tw = std::sin(ageT * 0.2f);
+            Part tail2;
+            tail2.boxes = {{0, 14, 0, 2, 2, 6, 41, 32}, {1, 10.5f, 3, 1, 9, 9, 25, 19}};
+            tail2.rp = {0.5f, 0.5f, 6};
+            tail2.angle = {0, tw * kPi * 0.15f, 0};
+            Part tail1;
+            tail1.boxes = {{0, 14, 0, 3, 3, 7, 0, 54}};
+            tail1.rp = {-1.5f, 0.5f, 14};
+            tail1.angle = {0, tw * kPi * 0.1f, 0};
+            tail1.children.push_back(tail2);
+            Part tail0;
+            tail0.boxes = {{-2, 14, 7, 4, 4, 8, 40, 0}};
+            tail0.angle = {0, tw * kPi * 0.05f, 0};
+            tail0.children.push_back(tail1);
+            body.children.push_back(tail0);
+            parts.push_back(body);
             break;
         }
-        case MobType::Phantom: {
+        case MobType::Phantom: {  // PhantomModel
             texture = "phantom";
-            parts.push_back({{{-5, -2, -8, 10, 4, 16, 0, 0}}, {0, 20, 0}, {headPitch, headYaw, 0}});
-            parts.push_back({{{-16, 0, 0, 16, 1, 10, 0, 20}}, {-5, 20, 0}, {0, std::cos(ageT * 0.2f) * 0.3f, 0.2f}, {}});
-            parts.push_back({{{0, 0, 0, 16, 1, 10, 0, 20, 0, true}}, {5, 20, 0}, {0, -std::cos(ageT * 0.2f) * 0.3f, -0.2f}, {}});
+            texW = 64; texH = 64;
+            const float f = ageT * 0.13f, wing = std::cos(f) * 16.0f * kPi / 180.0f;
+            const float tailA = -(5.0f + std::cos(f * 2) * 5.0f) * kPi / 180.0f;
+            Part tail2{{{-1, 0, 0, 1, 1, 6, 4, 29}}, {0, 0.5f, 6}, {tailA, 0, 0}};
+            Part tail{{{-2, 0, 0, 3, 2, 6, 3, 20}}, {0, -2, 1}, {tailA, 0, 0}};
+            tail.children.push_back(tail2);
+            Part rw2{{{0, 0, 0, 13, 1, 9, 16, 24}}, {6, 0, 0}, {0, 0, 0.1f + wing}};
+            Part rw{{{0, 0, 0, 6, 2, 9, 23, 12}}, {2, -2, -8}, {0, 0, 0.1f + wing}};
+            rw.children.push_back(rw2);
+            Part lw2{{{-13, 0, 0, 13, 1, 9, 16, 24, 0, true}}, {-6, 0, 0}, {0, 0, -0.1f - wing}};
+            Part lw{{{-6, 0, 0, 6, 2, 9, 23, 12, 0, true}}, {-3, -2, -8}, {0, 0, -0.1f - wing}};
+            lw.children.push_back(lw2);
+            Part head{{{-4, -2, -5, 7, 3, 5, 0, 0}}, {0, 1, -7}, {0.2f, 0, 0}};
+            Part body{{{-3, -2, -8, 5, 3, 9, 0, 8}}, {0, 0, 0}, {-0.1f, 0, 0}};
+            body.children.push_back(tail);
+            body.children.push_back(rw);
+            body.children.push_back(lw);
+            body.children.push_back(head);
+            parts.push_back(body);
             break;
         }
-        case MobType::Ravager: {
+        case MobType::Ravager: {  // RavagerModel
             texture = "illager/ravager";
-            texH = 64.0f;
-            parts.push_back({{{-8, -10, -6, 16, 12, 12, 0, 0}}, {0, 24, -6}, {headPitch, headYaw, 0}});
-            parts.push_back({{{-10, -12, -10, 20, 18, 14, 0, 30}}, {0, 20, 4}, {kPi / 2, 0, 0}});
-            legs(parts, 20, swing, swingAmt);
+            texW = 128; texH = 128;
+            const float a = std::cos(swing * 0.6662f) * 0.4f * swingAmt, b = -a;
+            Part jaw{{{-8, 0, -16, 16, 3, 16, 0, 36}}, {0, -2, 2}, {kPi * 0.01f, 0, 0}};
+            Part head;
+            head.boxes = {{-8, -20, -14, 16, 20, 16, 0, 0}, {-2, -6, -18, 4, 8, 4, 0, 0}};
+            head.rp = {0, 16, -17};
+            head.angle = {headPitch, headYaw, 0};
+            head.children.push_back(jaw);
+            Part hornL{{{0, -14, -2, 2, 14, 4, 74, 55}}, {-10, -14, -8}, {1.0995574f, 0, 0}};
+            Part hornR{{{0, -14, -2, 2, 14, 4, 74, 55, 0, true}}, {8, -14, -8}, {1.0995574f, 0, 0}};
+            head.children.push_back(hornL);
+            head.children.push_back(hornR);
+            Part neck{{{-5, -1, -18, 10, 10, 18, 68, 73}}, {0, -7, -1.5f}, {0, 0, 0}};
+            neck.children.push_back(head);
+            parts.push_back(neck);
+            parts.push_back({{{-7, -10, -7, 14, 16, 20, 0, 55}, {-6, 6, -7, 12, 13, 18, 0, 91}}, {0, 1, 2}, {kPi / 2, 0, 0}});
+            parts.push_back({{{-4, 0, -4, 8, 37, 8, 96, 0}}, {-8, -13, 18}, {a, 0, 0}});
+            parts.push_back({{{-4, 0, -4, 8, 37, 8, 96, 0, 0, true}}, {8, -13, 18}, {b, 0, 0}});
+            parts.push_back({{{-4, 0, -4, 8, 37, 8, 64, 0}}, {-8, -13, -5}, {b, 0, 0}});
+            parts.push_back({{{-4, 0, -4, 8, 37, 8, 64, 0, 0, true}}, {8, -13, -5}, {a, 0, 0}});
             break;
         }
         case MobType::MagmaCube: {
@@ -604,6 +800,16 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
             parts.push_back({{{-4, 16, -4, 8, 8, 8, 0, 16}, {-4.25f, 17, -4.5f, 2, 2, 2, 32, 0}, {1.25f, 17, -4.5f, 2, 2, 2, 32, 4}}, {0, 0, 0}, {0, 0, 0}});
             overlay.push_back({{{-5, 15, -5, 10, 10, 10, 0, 0}}, {0, 0, 0}, {0, 0, 0}});
             overlayTexture = "slime/magmacube";
+            break;
+        }
+        case MobType::Villager: {
+            texture = "villager/villager";
+            texH = 64.0f;
+            Part nose{{{-1, -1, -6, 2, 4, 2, 24, 0}}, {0, -2, 0}, {0, 0, 0}, {}};
+            parts.push_back({{{-4, -10, -4, 8, 10, 8, 0, 0}}, {0, 0, 0}, {headPitch, headYaw, 0}, {nose}});
+            parts.push_back({{{-4, 0, -3, 8, 12, 6, 16, 20}}, {0, 0, 0}, {0, 0, 0}, {Part{{{-4, 0, -3, 8, 18, 6, 0, 38, 0.5f}}, {0, 0, 0}, {0, 0, 0}, {}}}});
+            parts.push_back({{{-2, 0, -2, 4, 12, 4, 0, 22}}, {-2, 12, 0}, {std::cos(swing * 0.6662f) * 1.4f * swingAmt, 0, 0}, {}});
+            parts.push_back({{{-2, 0, -2, 4, 12, 4, 0, 22, 0, true}}, {2, 12, 0}, {std::cos(swing * 0.6662f + kPi) * 1.4f * swingAmt, 0, 0}, {}});
             break;
         }
         case MobType::Chicken: {

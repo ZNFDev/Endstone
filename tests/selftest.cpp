@@ -46,6 +46,9 @@
 #include "core/JavaRandom.hpp"
 #include "core/Json.hpp"
 #include "core/SaveStream.hpp"
+#include "world/Redstone.hpp"
+#include "world/Farming.hpp"
+#include "world/Trading.hpp"
 #include "world/BlockModel.hpp"
 #include "world/BlockBehaviour.hpp"
 #include "world/Fluids.hpp"
@@ -1413,18 +1416,18 @@ int main() {
         CHECK(tool.damage == max - 1 && !tool.empty(), "tool wears one durability per use");
         CHECK(damageItem(tool, 1) && tool.empty(), "tool breaks when durability runs out");
         ItemStack armour{findItem("diamond_chestplate"), 1};
-        CHECK(isArmor(armour.id) && armorSlotFor(armour.id) == 2 && armorPoints(armour.id) == 6 && armorToughness(armour.id) == 2.0f,
-              "diamond chestplate: helmet slot 2, 6 armour points, 2 toughness");
+        CHECK(isArmor(armour.id) && armorSlotFor(armour.id) == 2 && armorPoints(armour.id) == 8 && armorToughness(armour.id) == 2.0f,
+              "diamond chestplate: slot 2, 8 armour points, 2 toughness");
         CHECK(armorPoints(findItem("leather_boots")) == 1 && armorPoints(findItem("iron_helmet")) == 2,
               "leather boots 1 point, iron helmet 2 points");
         CHECK(!isArmor(pick) && armorSlotFor(pick) < 0, "a pickaxe is not armour");
-        CHECK(entity::LivingEntity::damageAfterAbsorb(10.0f, 17.0f, 2.0f) < 6.0f,
+        CHECK(entity::LivingEntity::damageAfterAbsorb(10.0f, 20.0f, 2.0f) < 6.0f,
               "full diamond armour cuts a 10 point hit below 6");
     }
 
     // --- phase 3: the rest of the overworld mob registry ---
     {
-        CHECK(static_cast<int>(entity::MobType::MobTypeCount) == 46, "mob registry has 46 types (26 original + 20 new)");
+        CHECK(static_cast<int>(entity::MobType::MobTypeCount) == 47, "mob registry has 47 types (26 original + 21 new)");
         CHECK(std::string(entity::mobInfo(entity::MobType::Wolf).name) == "wolf" &&
               std::string(entity::mobInfo(entity::MobType::MagmaCube).name) == "magma_cube",
               "new mob info names are registered");
@@ -1436,6 +1439,37 @@ int main() {
         CHECK(std::string(entity::GenericMobEntity::typeFor(entity::MobType::Wolf).name) == "wolf" &&
               entity::GenericMobEntity::typeFor(entity::MobType::Ravager).classification == entity::EntityClassification::Monster,
               "generic entity types carry the registry name and classification");
+    }
+
+    // --- phase 4: redstone, farming, advanced crafting, trading ---
+    {
+        CHECK(!stonecutResult(findItem("stone")).empty(), "stonecutting recipes load from the data pack");
+        CHECK(stonecutResult(findItem("dirt")).empty(), "stonecutting rejects invalid inputs");
+        CHECK(!tradesFor("farmer").empty() && tradesFor("farmer")[0].input.id == findItem("wheat"),
+              "villager trades are generated from the profession");
+        World w(12345);
+        w.updateLoading(0, 0, 0, 1000.0);
+        const int y = w.surfaceHeight(8, 8) - 1;
+        w.setBlock(8, y, 8, findBlock("dirt"));
+        CHECK(farming::till(w, 8, y, 8) && stateDesc(w.getBlock(8, y, 8)).name == "farmland", "hoe tilling turns dirt into farmland");
+        w.setBlock(8, y, 8, blockState("wheat", {{"age", "0"}}));
+        CHECK(farming::fertilize(w, 8, y, 8) && propertyOf(w.getBlock(8, y, 8), "age") == "7", "bone meal grows wheat to full age");
+        w.setBlock(9, y, 8, blockState("lever", {{"powered", "false"}}));
+        redstone::press(w, 9, y, 8);
+        CHECK(redstone::sourcePower(w, 9, y, 8) == 15, "a pressed lever supplies strong redstone power");
+        // lever -> wire -> lamp, then release: the lamp is a consumer and must not feed its own wire
+        w.setBlock(12, y, 8, blockState("lever", {{"powered", "false"}}));
+        w.setBlock(13, y, 8, blockState("redstone_wire", {{"power", "0"}}));
+        w.setBlock(14, y, 8, blockState("redstone_lamp", {{"lit", "false"}}));
+        redstone::press(w, 12, y, 8);
+        redstone::tick(w);
+        CHECK(propertyOf(w.getBlock(13, y, 8), "power") == "15" &&
+              propertyOf(w.getBlock(13, y, 8), "west") == "side",
+              "redstone wire takes power from a lever and connects toward it");
+        CHECK(propertyOf(w.getBlock(14, y, 8), "lit") == "true", "powered wire lights a redstone lamp");
+        w.setBlock(12, y, 8, blockState("lever", {{"powered", "false"}}));
+        redstone::tick(w);
+        CHECK(propertyOf(w.getBlock(14, y, 8), "lit") == "false", "a lamp does not keep its feeding wire powered");
     }
 
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");

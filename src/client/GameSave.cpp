@@ -19,7 +19,7 @@ using saveio::Reader;
 using saveio::Writer;
 
 constexpr char kMagic[8] = {'M', 'C', 'P', 'P', 'W', 'L', 'D', '1'};
-constexpr uint32_t kVersion = 2;
+constexpr uint32_t kVersion = 3;
 
 void writeItem(Writer& w, const ItemStack& s) { w.u16(s.id); w.i32(s.count); w.i32(s.damage); }
 ItemStack readItem(Reader& r) { return {static_cast<ItemId>(r.u16()), r.i32(), r.i32()}; }
@@ -110,7 +110,8 @@ bool Game::peekSave(const std::string& path, int64_t& seed, double& x, double& y
     if (!r.readFile(path, buf) || buf.size() < 8 + 4) return false;
     if (std::memcmp(buf.data(), kMagic, 8) != 0) return false;
     r.pos = 8;
-    if (r.u32() != kVersion) return false;
+    const uint32_t version = r.u32();
+    if (version < 2 || version > kVersion) return false;
     r.str();                       // world name
     seed = r.i64();
     time = r.i64();
@@ -156,6 +157,7 @@ bool Game::saveWorld(const std::string& path) const {
     w.u32(static_cast<uint32_t>(ender_.size()));
     for (const ItemStack& s : ender_) writeItem(w, s);
     for (const ItemStack& s : armor_) writeItem(w, s);
+    writeItem(w, offhand_);
 
     const auto edits = world_->edits();
     w.u32(static_cast<uint32_t>(edits.size()));
@@ -195,7 +197,7 @@ bool Game::loadWorld(const std::string& path) {
     if (std::memcmp(buf.data(), kMagic, 8) != 0) return false;
     r.pos = 8;
     const uint32_t version = r.u32();
-    if (version != kVersion || !r.good()) return false;
+    if (version < 2 || version > kVersion || !r.good()) return false;
     worldName_ = r.str();
     const int64_t seed = r.i64();
     if (seed != cfg_.seed) return false;  // startWorld must construct the World with the saved seed
@@ -224,6 +226,8 @@ bool Game::loadWorld(const std::string& path) {
     for (uint32_t i = 0; i < nEnder; ++i) ender_[i] = readItem(r);
     armor_ = {};
     for (ItemStack& s : armor_) s = readItem(r);
+    offhand_ = {};
+    if (version >= 3) offhand_ = readItem(r);
 
     const uint32_t nEdits = r.u32();
     std::vector<World::BlockEdit> edits;

@@ -244,6 +244,7 @@ const MobInfo& mobInfo(MobType t) {
         {"phantom", 0.9f, 0.5f, 20, 0.3f, 16.0f},
         {"ravager", 1.95f, 2.2f, 100, 0.3f, 16.0f},
         {"magma_cube", 0.7f, 0.7f, 4, 0.3f, 16.0f},
+        {"villager", 0.6f, 1.95f, 20, 0.3f, 16.0f},
     };
     return kInfo[static_cast<int>(t)];
 }
@@ -503,6 +504,8 @@ void spawnChunkMobs(const World& w, int cx, int cz, JavaRandom& r, std::vector<M
             else if (roll < 46 && biome.find("jungle") != std::string::npos) type = MobType::Ocelot;
             else if (roll < 48 && (biome.find("plains") != std::string::npos || biome.find("savanna") != std::string::npos)) type = MobType::Horse;
             else if (roll < 50 && (biome.find("savanna") != std::string::npos || biome.find("mountain") != std::string::npos)) type = MobType::Llama;
+            if (type == MobType::Cow && (biome.find("plains") != std::string::npos || biome.find("taiga") != std::string::npos) && r.nextInt(12) == 0)
+                type = MobType::Villager;  // villages are generated in these biomes
             if (biome.rfind("desert", 0) == 0) type = MobType::Rabbit;
         }
         int x = cx * 16 + r.nextInt(16), z = cz * 16 + r.nextInt(16);

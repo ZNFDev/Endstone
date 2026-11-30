@@ -127,6 +127,8 @@ void Game::convertMobs(size_t from) {
 
 bool Game::interactEntity() {
     if (targetEntity_ < 0 || targetEntity_ >= static_cast<int>(entities_.size())) return false;
+    if (const auto* gm = dynamic_cast<const entity::GenericMobEntity*>(entities_[static_cast<size_t>(targetEntity_)].get()))
+        if (gm->mobType() == entity::MobType::Villager) return openTrade(static_cast<size_t>(targetEntity_));
     entity::InteractContext ctx;
     ctx.held = &inv_[selected_];
     ctx.creative = creative_;

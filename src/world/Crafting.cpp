@@ -34,6 +34,8 @@ struct Cooking {
     int time;
 };
 std::vector<Cooking> g_cooking;
+struct StoneRecipe { Ingredient in; ItemId result; int count; };
+std::vector<StoneRecipe> g_stonecutting;
 std::once_flag g_once;
 
 Json loadJson(const std::string& path) {
@@ -86,6 +88,11 @@ void load() {
     for (const std::string& f : files) {
         const Json j = loadJson(f);
         const std::string type = strip(j["type"].string());
+        if (type == "stonecutting") {
+            const ItemId res = findItem(j["result"].string());
+            if (res != kNoItem) g_stonecutting.push_back({ingredient(j["ingredient"]), res, static_cast<int>(j["count"].number(1))});
+            continue;
+        }
         if (type == "smelting" || type == "blasting" || type == "smoking") {
             const ItemId res = findItem(j["result"].string());
             if (res != kNoItem) g_cooking.push_back({type, ingredient(j["ingredient"]), res, static_cast<int>(j["cookingtime"].number(200))});
@@ -175,6 +182,13 @@ ItemStack craftResult(const ItemStack* grid, int w, int h) {
     for (const Recipe& r : g_recipes) {
         if (r.shaped ? (r.w <= w && r.h <= h && matchShaped(r, grid, w, h)) : matchShapeless(r, grid, w * h)) return r.result;
     }
+    return {};
+}
+
+ItemStack stonecutResult(ItemId input) {
+    load();
+    for (const StoneRecipe& r : g_stonecutting)
+        if (accepts(r.in, ItemStack{input, 1})) return {r.result, r.count};
     return {};
 }
 

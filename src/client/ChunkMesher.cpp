@@ -37,6 +37,13 @@ struct Rgb { float r, g, b; };
 
 Rgb unpack(uint32_t c) { return {((c >> 16) & 255) / 255.0f, ((c >> 8) & 255) / 255.0f, (c & 255) / 255.0f}; }
 
+// RedstoneWireBlock.colorMultiplier (1.14): white dust texture tinted by the wire's power.
+Rgb redstoneColor(int power) {
+    const float f = static_cast<float>(power) / 15.0f;
+    const float r = power == 0 ? 0.3f : f * 0.6f + 0.4f;
+    return {r, std::max(0.0f, f * f * 0.7f - 0.5f), std::max(0.0f, f * f * 0.6f - 0.7f)};
+}
+
 // ----------------------------------------------------------------------------- build context
 struct Context {
     const MeshSnapshot& snap;
@@ -47,7 +54,7 @@ struct Context {
     bool opaque[kMaxBlockIds];
     bool waterLike[kMaxBlockIds];  // water and waterlogged plants (hide water faces)
     ChunkPos chunk;
-    static constexpr int kTints = static_cast<int>(Tint::LilyPad) + 1;  // every Tint value
+    static constexpr int kTints = static_cast<int>(Tint::Redstone) + 1;  // every Tint value
     Rgb tintCache[kTints][256];
     bool tintKnown[kTints][256];
 
@@ -80,6 +87,7 @@ struct Context {
 
     Rgb tint(Tint t, int lx, int lz) {
         if (t == Tint::None) return {1, 1, 1};
+        if (t == Tint::Redstone) return redstoneColor(15);  // per-quad override in emitModel
         const int ti = static_cast<int>(t), key = lz * 16 + lx;
         if (tintKnown[ti][key]) return tintCache[ti][key];
         Rgb out{1, 1, 1};
@@ -344,7 +352,8 @@ void emitCross(Builder& out, Context& ctx, int rx, int ry, int rz, const BlockIn
 void emitModel(Builder& out, Context& ctx, int rx, int ry, int rz, const BlockInfo& info) {
     const BakedModel& m = bakedModel(info.model);
     const int wx = ctx.chunk.x * 16 + (rx - 16), wz = ctx.chunk.z * 16 + (rz - 16);
-    const Rgb tint = ctx.tint(info.topTint, rx - 16, rz - 16);
+    const Rgb tint = info.topTint == Tint::Redstone ? redstoneColor(info.tintPower)
+                                                    : ctx.tint(info.topTint, rx - 16, rz - 16);
     const int own = ctx.light(rx, ry, rz);
     for (const ModelQuad& q : m.quads) {
         int light = own, blockL = ctx.blockLight(rx, ry, rz);

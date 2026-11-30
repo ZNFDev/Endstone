@@ -24,6 +24,8 @@
 #include "potion/Effects.hpp"
 #include "client/Sound.hpp"
 #include "client/Particles.hpp"
+#include "world/Redstone.hpp"
+#include "world/Farming.hpp"
 
 namespace mc::client {
 
@@ -74,7 +76,7 @@ bool Game::mobTypeByName(const std::string& n, entity::MobType& out) {
         {"tropical_fish", entity::MobType::TropicalFish}, {"cave_spider", entity::MobType::CaveSpider},
         {"zombie_villager", entity::MobType::ZombieVillager}, {"silverfish", entity::MobType::Silverfish},
         {"endermite", entity::MobType::Endermite}, {"guardian", entity::MobType::Guardian}, {"phantom", entity::MobType::Phantom},
-        {"ravager", entity::MobType::Ravager}, {"magma_cube", entity::MobType::MagmaCube},
+        {"ravager", entity::MobType::Ravager}, {"magma_cube", entity::MobType::MagmaCube}, {"villager", entity::MobType::Villager},
     };
     for (const auto& [name, type] : kNames)
         if (n == name) { out = type; return true; }
@@ -393,6 +395,19 @@ void Game::placeBlock() {
     if (!c.sneaking && !creative_ && openContainer(c.clicked)) return;
     if (!c.sneaking && useBlock(*world_, c)) return;  // doors, levers, gates... (sneak to place against them)
     ItemStack& held = inv_[selected_];
+    if (!held.empty()) {
+        const std::string hn = itemInfo(held.id).name;
+        if (hn.size() >= 4 && hn.compare(hn.size() - 4, 4, "_hoe") == 0 &&
+            farming::till(*world_, c.clicked.x, c.clicked.y, c.clicked.z)) {
+            if (!creative_ && --held.count <= 0) held = {};
+            return;
+        }
+        if (hn == "bone_meal" && farming::fertilize(*world_, c.clicked.x, c.clicked.y, c.clicked.z)) {
+            particles::crit(c.clicked.x + 0.5, c.clicked.y + 0.8, c.clicked.z + 0.5, 10);
+            if (!creative_ && --held.count <= 0) held = {};
+            return;
+        }
+    }
     if (held.empty()) return;
     if (!creative_ && itemInfo(held.id).hunger > 0 && itemInfo(held.id).block < 0) return;  // food is eaten, not placed
     const bool placed = placeItem(*world_, held.id, c, [&](const BlockPos& p) {
@@ -550,6 +565,7 @@ void Game::handleInput(float dt) {
         if (!creative_) player_.flying = false;
         nameTimer_ = 0;
     }
+    if (IsKeyPressed(KEY_F) && !inventoryOpen_ && !dead_ && !creative_) std::swap(offhand_, inv_[selected_]);  // F swaps main/off hand
     if (settings_.pressed("key.drop") && !inventoryOpen_ && !inv_[selected_].empty()) {
         ItemStack& h = inv_[selected_];
         const int n = settings_.down("key.sprint") ? h.count : 1;
@@ -585,8 +601,9 @@ void Game::handleInput(float dt) {
         HudData d;
         d.screenW = GetScreenWidth(); d.screenH = GetScreenHeight(); d.inv = &inv_; d.craftSize = craftSize_; d.screen = screen_; d.container = openItems();
         const int slot = hud::survivalSlotAt(d, GetMousePosition());
-        if (slot >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) clickSlot(slot, false);
-        if (slot >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) clickSlot(slot, true);
+        const bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+        if (slot >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) clickSlot(slot, false, shift);
+        if (slot >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) clickSlot(slot, true, shift);
         return;
     }
     if (inventoryOpen_) {
@@ -710,13 +727,14 @@ void Game::drawFrame(float alpha) {
     d.selected = selected_; d.nameTimer = nameTimer_;
     d.survival = !creative_; d.health = health_; d.food = food_.food; d.saturation = food_.saturation; d.air = air_; d.hurtTime = hurtTime_; d.dead = dead_;
     d.armor = &armor_;
+    d.offhand = &offhand_;
     d.armorPoints = 0;
     for (const ItemStack& a : armor_) if (!a.empty()) d.armorPoints += armorPoints(a.id);
     d.showAir = !creative_ && air_ < 300;
     if (!creative_ && inventoryOpen_) {
         d.inv = &inv_; d.cursor = cursor_; d.craftSize = craftSize_; d.grid = &grid_; d.craftOut = craftOutput();
-        d.screen = screen_; d.container = openItems(); d.title = containerTitle_; d.furnaceGui = furnaceGui_;
-        if (screen_ >= 2 && !enderOpen_ && !d.container) { inventoryOpen_ = false; closeContainer(); captureMouse(true); }  // block gone
+        d.screen = screen_; d.container = openItems(); d.title = screen_ == 5 ? "Trading" : containerTitle_; d.furnaceGui = furnaceGui_;
+        if (screen_ >= 2 && screen_ != 5 && !enderOpen_ && !d.container) { inventoryOpen_ = false; closeContainer(); captureMouse(true); }  // block gone
         if (screen_ == 2 && d.container) {
             const Container* c = world_->container(containerPos_);
             d.burnFrac = c->burnTotal > 0 ? static_cast<float>(c->burn) / c->burnTotal : 0.0f;
@@ -724,6 +742,8 @@ void Game::drawFrame(float alpha) {
         }
     }
     d.showDebug = showDebug_; d.underwater = sky_.underwater;
+    d.trades = screen_ == 5 ? &tradeOffers_ : nullptr;
+    d.tradeSelected = tradeSelected_;
     d.inventoryOpen = inventoryOpen_; d.paused = paused_; d.inventory = creative_ ? &inventory_ : nullptr;
     if (showDebug_) {
         char buf[160];
@@ -784,6 +804,7 @@ void Game::playLoop() {
         inventoryOpen_ = true;
         inventoryScroll_ = std::max(0, std::min(cfg_.testInventoryRow, static_cast<int>((inventory_.size() + 8) / 9) - hud::kInventoryRows));
     }
+    if (cfg_.testSurvivalInventory) { inventoryOpen_ = true; screen_ = 0; craftSize_ = 2; }
 
     double accumulator = 0.0;
     int frame = 0;
@@ -885,8 +906,8 @@ void Game::playLoop() {
                 const double x = player_.x + fx * cfg_.testMobDist, z = player_.z + fz * cfg_.testMobDist;
                 entity::Mob view;
                 view.type = t;
-                view.x = x; view.y = py; view.z = z; view.bodyYaw = player_.yaw + 180.0f;
-                if (!spawnAnimal(view)) spawnHostile(t, x, py, z, player_.yaw + 180.0f);
+                view.x = x; view.y = py; view.z = z; view.bodyYaw = player_.yaw + 180.0f + cfg_.testMobYaw;
+                if (!spawnAnimal(view)) spawnHostile(t, x, py, z, player_.yaw + 180.0f + cfg_.testMobYaw);
             }
         }
         if (frame == 2 && cfg_.testIllusioner) {  // dev: illusioner mirror copies at close range (--test-illusioner)
@@ -922,6 +943,42 @@ void Game::playLoop() {
                 entities_.push_back(std::make_unique<entity::EvokerFangsEntity>(world_.get(), player_.x + fx * ahead + rx * side, py + 1, player_.z + fz * ahead + rz * side, 0.0f, 0, nullptr));
             }
         }
+        if (frame == 2 && cfg_.testTrade) {  // dev: villager + trading screen (--test-trade)
+            const double yaw = player_.yaw * math::kPi / 180.0;
+            const double fx = -std::sin(yaw), fz = std::cos(yaw), rx = -fz, rz = fx;
+            const int py = math::floorInt(player_.y);
+            for (int dx = -3; dx <= 3; ++dx) for (int dz = 0; dz <= 8; ++dz) {
+                const int bx = math::floorInt(player_.x + fx * dz + rx * dx), bz = math::floorInt(player_.z + fz * dz + rz * dx);
+                world_->setBlock(bx, py - 1, bz, findBlock("stone"));
+                for (int dy = 0; dy < 5; ++dy) world_->setBlock(bx, py + dy, bz, BlockId::Air);
+            }
+            entity::Mob view;
+            view.type = entity::MobType::Villager;
+            view.x = player_.x + fx * 3; view.y = py; view.z = player_.z + fz * 3;
+            view.bodyYaw = player_.yaw + 180.0f;
+            if (spawnAnimal(view)) {
+                targetEntity_ = static_cast<int>(entities_.size()) - 1;
+                openTrade(static_cast<size_t>(targetEntity_));
+            }
+        }
+        if (frame == 2 && cfg_.testRedstone) {  // dev: lever -> wire -> lamp (--test-redstone)
+            const double yaw = player_.yaw * math::kPi / 180.0;
+            const double fx = -std::sin(yaw), fz = std::cos(yaw), rx = -fz, rz = fx;
+            const int py = math::floorInt(player_.y);
+            for (int dx = -3; dx <= 3; ++dx) for (int dz = 0; dz <= 8; ++dz) {
+                const int bx = math::floorInt(player_.x + fx * dz + rx * dx), bz = math::floorInt(player_.z + fz * dz + rz * dx);
+                world_->setBlock(bx, py - 1, bz, findBlock("stone"));
+                for (int dy = 0; dy < 5; ++dy) world_->setBlock(bx, py + dy, bz, BlockId::Air);
+            }
+            const int bx = math::floorInt(player_.x + fx * 3), bz = math::floorInt(player_.z + fz * 3);
+            world_->setBlock(bx, py, bz, findBlock("lever"));
+            for (int i = 1; i <= 3; ++i)
+                world_->setBlock(math::floorInt(player_.x + fx * (3 + i)), py, math::floorInt(player_.z + fz * (3 + i)),
+                                 findBlock("redstone_wire"));
+            world_->setBlock(math::floorInt(player_.x + fx * 7), py, math::floorInt(player_.z + fz * 7),
+                             findBlock("redstone_lamp"));
+            redstone::press(*world_, bx, py, bz);
+        }
         if (frame == 2 && cfg_.testParticles) {
             const double yaw = player_.yaw * math::kPi / 180.0;
             const double fx = -std::sin(yaw), fz = std::cos(yaw);
@@ -941,6 +998,7 @@ void Game::playLoop() {
             armor_[1] = {findItem("diamond_leggings"), 1};
             armor_[2] = {findItem("diamond_chestplate"), 1};
             armor_[3] = {findItem("diamond_helmet"), 1};
+            offhand_ = {findItem("shield"), 1};
             health_ = 12; food_.food = 10; food_.saturation = 3.0f;
         }
         if (frame == 2 && cfg_.testDrops) {  // dev: dropped item entities (--test-drops)

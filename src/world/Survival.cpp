@@ -336,9 +336,12 @@ int armorPoints(ItemId id) {
     const std::string n = itemInfo(id).name ? itemInfo(id).name : "";
     const int slot = armorSlotFor(id);
     if (slot < 0) return 0;
-    if (n.rfind("diamond", 0) == 0) return slot == 2 ? 6 : slot == 1 ? 5 : slot == 3 ? 3 : 3;
-    if (n.rfind("leather", 0) == 0) return slot == 2 ? 3 : slot == 1 ? 2 : 1;
-    return slot == 2 ? 5 : slot == 1 ? 4 : 2;  // iron, gold, chainmail
+    // Slot order is boots, leggings, chestplate, helmet; values are Minecraft 1.14's ArmorMaterial defence points.
+    if (n.rfind("diamond", 0) == 0) return slot == 2 ? 8 : slot == 1 ? 6 : 3;   // 3/6/8/3 = 20
+    if (n.rfind("leather", 0) == 0) return slot == 2 ? 3 : slot == 1 ? 2 : 1;   // 1/2/3/1 = 7
+    if (n.rfind("gold", 0) == 0) return slot == 2 ? 5 : slot == 1 ? 3 : slot == 0 ? 1 : 2;  // 1/3/5/2 = 11
+    if (n.rfind("chainmail", 0) == 0) return slot == 2 ? 5 : slot == 1 ? 4 : slot == 0 ? 1 : 2;  // 1/4/5/2 = 12
+    return slot == 2 ? 6 : slot == 1 ? 5 : 2;  // iron 2/5/6/2 = 15
 }
 
 float armorToughness(ItemId id) {

@@ -9,6 +9,7 @@
 
 #include "world/Block.hpp"
 #include "world/Survival.hpp"
+#include "world/Trading.hpp"
 
 namespace mc::client {
 
@@ -38,13 +39,16 @@ struct HudData {
     ItemStack cursor;                  // stack held by the mouse
     int craftSize = 2;                 // 2 = inventory crafting, 3 = crafting table
     const std::array<ItemStack, 9>* grid = nullptr;  // crafting grid (craftSize^2 used), slots 36..44
-    const std::array<ItemStack, 4>* armor = nullptr;  // armour slots 49..52 (boots..helmet)
+    const std::array<ItemStack, 4>* armor = nullptr;  // armour slots 49..52 (helmet, chest, legs, boots)
+    const ItemStack* offhand = nullptr;               // offhand slot 53
     ItemStack craftOut;                // slot 45
     // 0 inventory, 1 crafting table, 2 furnace / blast furnace / smoker, 3 chest / barrel, 4 shulker box
     int screen = 0;
     std::string title;                 // container title ("Chest", "Furnace"...)
     std::string furnaceGui = "furnace";
     std::vector<ItemStack>* container = nullptr;  // slots 46+ (furnace: 46 input, 47 fuel, 48 result)
+    const std::vector<TradeOffer>* trades = nullptr;  // villager trading (slots 60..64 offers, 65 result)
+    int tradeSelected = 0;
     float burnFrac = 0, cookFrac = 0;
 };
 

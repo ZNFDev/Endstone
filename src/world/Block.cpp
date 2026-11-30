@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <fstream>
@@ -161,6 +162,7 @@ Tint tintFor(const std::string& n) {
     if (endsWith(n, "_leaves") || n == "vine" || endsWith(n, "_stem")) return Tint::Foliage;
     if (n == "water" || n == "bubble_column") return Tint::Water;
     if (n == "lily_pad") return Tint::LilyPad;
+    if (n == "redstone_wire") return Tint::Redstone;  // colour comes from the power state
     return Tint::None;
 }
 
@@ -277,6 +279,10 @@ void buildState(BlockInfo& b, const VanillaBlock& vb, const StateProps& props, c
     if (mid < 0 && models) mid = standInModel(n, tile, exists);
     if (mid >= 0) {
         fillShapeFromModel(b, mid, n);
+        if (n == "redstone_wire") {
+            const auto it = props.find("power");
+            b.tintPower = static_cast<uint8_t>(it == props.end() ? 0 : std::atoi(it->second.c_str()));
+        }
     } else if (!models && mat.opaque && vb.blocksMovement) {
         b.shape = RenderShape::Cube;  // no resource pack (tests, tools): plain cubes
     }
