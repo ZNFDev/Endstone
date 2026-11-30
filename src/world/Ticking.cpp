@@ -428,6 +428,16 @@ void onChanged(World& w, BlockPos pos) {
     const BlockId s = get(w, pos);
     const FluidState fs = fluidState(s);
     if (!fs.empty() && (stateDesc(s).name == "water" || stateDesc(s).name == "lava")) {
+        if (fs.type == FluidType::Water) {  // FarmlandBlock.updatePostPlacement: hydrate nearby farmland at once
+            for (int dy = 0; dy <= 1; ++dy)
+                for (int dz = -4; dz <= 4; ++dz)
+                    for (int dx = -4; dx <= 4; ++dx) {
+                        const BlockPos f = add(pos, dx, dy, dz);
+                        const BlockId fs2 = get(w, f);
+                        if (nameOf(fs2) == "farmland" && intProp(fs2, "moisture") < 7)
+                            set(w, f, withInt(fs2, "moisture", 7));
+                    }
+        }
         if (fluidReact(w, pos)) w.scheduleFluidTick(pos, fluidTickRate(fs.type));
         return;
     }
@@ -454,6 +464,37 @@ void scheduledBlockTick(World& w, BlockPos pos) {
 }
 
 }  // namespace
+
+namespace growth {
+
+bool forceGrow(World& w, BlockPos pos) {
+    const BlockId s = get(w, pos);
+    const std::string n = nameOf(s);
+    JavaRandom& r = w.random();
+    if (n.find("sapling") != std::string::npos) {
+        if (n == "bamboo_sapling") {
+            set(w, off(pos, FaceUp), blockState("bamboo", {{"age", "0"}, {"leaves", "none"}, {"stage", "0"}}));
+            return true;
+        }
+        growTree(w, pos, s, r);
+        return nameOf(get(w, pos)) != n;
+    }
+    if (n == "bamboo") {
+        growBamboo(w, pos, s, r, bambooBelow(w, pos));
+        return true;
+    }
+    if (n == "sweet_berry_bush") {
+        const int age = intProp(s, "age");
+        if (age < 3) { set(w, pos, withInt(s, "age", 3)); return true; }
+    }
+    if (n == "sugar_cane" || n == "cactus") {
+        const BlockId above = get(w, off(pos, FaceUp));
+        if (nameOf(above) == "air") { set(w, off(pos, FaceUp), s); return true; }
+    }
+    return false;
+}
+
+}  // namespace growth
 
 // ================================================================================================ containers
 Container* World::container(BlockPos pos) {

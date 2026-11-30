@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <unistd.h>
 #include "entity/MobEntity.hpp"
+#include "entity/GenericMobEntity.hpp"
 #include "entity/monster/ZombieEntity.hpp"
 #include "entity/monster/AbstractSkeletonEntity.hpp"
 #include "entity/monster/CreeperEntity.hpp"
@@ -1471,6 +1472,33 @@ int main() {
         w.setBlock(12, y, 8, blockState("lever", {{"powered", "false"}}));
         redstone::tick(w);
         CHECK(propertyOf(w.getBlock(14, y, 8), "lit") == "false", "a lamp does not keep its feeding wire powered");
+    }
+
+    // --- phase 5: complete farming and animal taming ---
+    {
+        World w(12345);
+        w.updateLoading(0, 0, 0, 1000.0);
+        const int y = w.surfaceHeight(8, 8) - 1;
+        w.setBlock(8, y, 8, blockState("farmland", {{"moisture", "0"}}));
+        w.setBlock(8, y, 8, blockState("carrots", {{"age", "0"}}));
+        CHECK(farming::fertilize(w, 8, y, 8) && propertyOf(w.getBlock(8, y, 8), "age") == "7",
+              "bone meal fully grows carrots (registry name 'carrots')");
+        w.setBlock(9, y, 8, blockState("potatoes", {{"age", "0"}}));
+        CHECK(farming::fertilize(w, 9, y, 8) && propertyOf(w.getBlock(9, y, 8), "age") == "7",
+              "bone meal fully grows potatoes (registry name 'potatoes')");
+        w.setBlock(10, y, 8, blockState("farmland", {{"moisture", "0"}}));
+        CHECK(farming::fertilize(w, 10, y, 8) && propertyOf(w.getBlock(10, y, 8), "moisture") == "7",
+              "bone meal hydrates farmland");
+        w.setBlock(11, y, 8, blockState("sugar_cane", {{"age", "0"}}));
+        CHECK(farming::fertilize(w, 11, y, 8) && stateDesc(w.getBlock(11, y + 1, 8)).name == "sugar_cane",
+              "bone meal grows sugar cane one block taller");
+        CHECK(std::string(entity::GenericMobEntity::breedingItem(entity::MobType::Wolf)) == "bone" &&
+              entity::GenericMobEntity::isTameItem(entity::MobType::Wolf, "bone"),
+              "generic mobs carry per-species breeding and taming items");
+        auto wolf = entity::spawn<entity::GenericMobEntity>(entity::GenericMobEntity::typeFor(entity::MobType::Wolf), &w, entity::MobType::Wolf);
+        ItemStack bone{findItem("bone"), 1};
+        entity::InteractContext ctx; ctx.held = &bone; ctx.creative = false;
+        CHECK(wolf->processInteract(ctx) && wolf->isTamed() && bone.empty(), "feeding a wolf a bone tames it");
     }
 
     // --- phase 5: redstone components ---

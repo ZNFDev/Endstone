@@ -1,8 +1,10 @@
 // Generic ported entity for the mobs that share vanilla's standard CreatureEntity AI: wander, panic, look at the
-// player, and (for monsters) melee attack with player targeting. Loot comes from entities/<registry name>.json.
+// player, and (for monsters) melee attack with player targeting. Passive species also feed, tame and breed.
+// Loot comes from entities/<registry name>.json.
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <string>
 
 #include "entity/CreatureEntity.hpp"
@@ -16,6 +18,7 @@
 #include "entity/ai/goal/PanicGoal.hpp"
 #include "entity/ai/goal/RandomWalkingGoal.hpp"
 #include "entity/ai/goal/SwimGoal.hpp"
+#include "world/Item.hpp"
 
 namespace mc::entity {
 
@@ -38,6 +41,83 @@ public:
 
     MobType mobType() const { return mobType_; }
     std::string getLootTableName() const override { return "entities/" + std::string(getType().name); }
+    bool isChild() const override { return growingAge_ < 0; }
+    int getGrowingAge() const { return growingAge_; }
+    void setGrowingAge(int age) { growingAge_ = age; }
+    bool isInLove() const { return inLove_ > 0; }
+    bool isTamed() const { return tamed_; }
+
+    // Vanilla's per-species breeding / taming items for the mobs that use this generic class.
+    static const char* breedingItem(MobType mt) {
+        switch (mt) {
+            case MobType::Wolf: return "bone";
+            case MobType::Ocelot: return "raw_cod";
+            case MobType::Horse: case MobType::Donkey: case MobType::Mule: return "apple";
+            case MobType::Llama: return "wheat";
+            case MobType::Panda: return "bamboo";
+            case MobType::PolarBear: case MobType::Dolphin: return "raw_salmon";
+            case MobType::Turtle: return "seagrass";
+            case MobType::Pig: return "carrot";
+            case MobType::Rabbit: return "carrot";
+            default: return "";
+        }
+    }
+    static bool isTameItem(MobType mt, const std::string& item) {
+        if (mt == MobType::Wolf) return item == "bone";
+        if (mt == MobType::Ocelot) return item == "raw_cod" || item == "raw_salmon";
+        if (mt == MobType::Horse) return item == "apple" || item == "golden_apple" || item == "sugar";
+        return false;
+    }
+
+    bool processInteract(InteractContext& ctx) override {
+        if (ctx.held && !isMonster(mobType_)) {
+            const std::string item = itemInfo(ctx.held->id).name;
+            if (!tamed_ && isTameItem(mobType_, item)) {
+                if (!ctx.creative) --ctx.held->count;
+                tamed_ = true;
+                return true;
+            }
+            const char* food = breedingItem(mobType_);
+            if (food && item == food) {
+                if (growingAge_ == 0 && inLove_ <= 0) {
+                    if (!ctx.creative) --ctx.held->count;
+                    inLove_ = 600;
+                    return true;
+                }
+                if (isChild()) {
+                    if (!ctx.creative) --ctx.held->count;
+                    growingAge_ = std::min(0, growingAge_ + 200);
+                    return true;
+                }
+            }
+        }
+        return CreatureEntity::processInteract(ctx);
+    }
+
+    void livingTick() override {
+        CreatureEntity::livingTick();
+        if (growingAge_ < 0) ++growingAge_;
+        else if (growingAge_ > 0) --growingAge_;
+        if (inLove_ > 0) --inLove_;
+        if (inLove_ <= 0 || growingAge_ != 0 || isMonster(mobType_)) return;
+        if (++breedTicks_ < 60) return;
+        breedTicks_ = 0;
+        if (!WorldHooks::allEntities) return;
+        for (Entity* other : WorldHooks::allEntities()) {
+            auto* mate = dynamic_cast<GenericMobEntity*>(other);
+            if (!mate || mate == this || mate->mobType_ != mobType_ || !mate->isInLove()) continue;
+            const double d2 = (posX - mate->posX) * (posX - mate->posX) + (posZ - mate->posZ) * (posZ - mate->posZ);
+            if (d2 > 9.0) continue;
+            auto child = spawn<GenericMobEntity>(typeFor(mobType_), world, mobType_);
+            child->setLocationAndAngles(posX, posY, posZ, rotationYaw, 0.0f);
+            child->setGrowingAge(-24000);
+            growingAge_ = 6000;
+            mate->growingAge_ = 6000;
+            inLove_ = mate->inLove_ = 0;
+            if (WorldHooks::addEntity) WorldHooks::addEntity(std::move(child));
+            break;
+        }
+    }
 
 protected:
     void registerGoals() override {
@@ -70,6 +150,8 @@ protected:
 
 private:
     MobType mobType_;
+    int growingAge_ = 0, inLove_ = 0, breedTicks_ = 0;
+    bool tamed_ = false;
 };
 
 }  // namespace mc::entity
