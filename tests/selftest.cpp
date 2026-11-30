@@ -49,6 +49,7 @@
 #include "world/Redstone.hpp"
 #include "world/Farming.hpp"
 #include "world/Trading.hpp"
+#include "world/TileEntities.hpp"
 #include "world/BlockModel.hpp"
 #include "world/BlockBehaviour.hpp"
 #include "world/Fluids.hpp"
@@ -1470,6 +1471,28 @@ int main() {
         w.setBlock(12, y, 8, blockState("lever", {{"powered", "false"}}));
         redstone::tick(w);
         CHECK(propertyOf(w.getBlock(14, y, 8), "lit") == "false", "a lamp does not keep its feeding wire powered");
+    }
+
+    // --- phase 5: tile entity inventories ---
+    {
+        CHECK(containerSize("hopper") == 5 && containerSize("dispenser") == 9 && containerSize("dropper") == 9 &&
+              containerSize("brewing_stand") == 5, "hopper, dispenser and brewing stand have inventories");
+        World w(12345);
+        w.updateLoading(0, 0, 0, 1000.0);
+        const int y = w.surfaceHeight(8, 8) - 1;
+        w.setBlock(8, y, 8, findBlock("chest"));
+        w.setBlock(9, y, 8, findBlock("chest"));
+        tile::onChestChanged(w, {8, y, 8});
+        CHECK(tile::containerSlots(w, {8, y, 8}) == 54 && tile::chestPrimary(w, {9, y, 8}).x == 8,
+              "two adjacent chests share one 54-slot inventory");
+        CHECK(propertyOf(w.getBlock(8, y, 8), "type") == "left" && propertyOf(w.getBlock(9, y, 8), "type") == "right",
+              "double chest halves get left / right block states");
+        Container* c = w.container({9, y, 8});
+        CHECK(c && c->items.size() == 54, "either half opens the shared container");
+        w.setBlock(9, y, 8, BlockId::Air);
+        tile::onChestChanged(w, {9, y, 8});
+        CHECK(tile::containerSlots(w, {8, y, 8}) == 27 && propertyOf(w.getBlock(8, y, 8), "type") == "single",
+              "breaking one half turns the other back into a single chest");
     }
 
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");

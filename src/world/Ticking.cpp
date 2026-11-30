@@ -13,6 +13,7 @@
 #include "world/World.hpp"
 #include "world/gen/Features.hpp"
 #include "world/Redstone.hpp"
+#include "world/TileEntities.hpp"
 
 namespace mc {
 
@@ -455,10 +456,11 @@ void scheduledBlockTick(World& w, BlockPos pos) {
 
 // ================================================================================================ containers
 Container* World::container(BlockPos pos) {
-    const int n = containerSize(stateDesc(getBlock(pos.x, pos.y, pos.z)).name);
+    const int n = tile::containerSlots(*this, pos);
     if (n == 0) return nullptr;
-    auto& e = containers_[posKey(pos)];
-    e.first = pos;
+    const BlockPos key = tile::isChest(stateDesc(getBlock(pos.x, pos.y, pos.z)).name) ? tile::chestPrimary(*this, pos) : pos;
+    auto& e = containers_[posKey(key)];
+    e.first = key;
     if (static_cast<int>(e.second.items.size()) < n) e.second.items.resize(static_cast<size_t>(n));
     if (e.second.items.empty() && e.second.burn == 0 && e.second.cook == 0) {  // generated structure chest: roll its loot table once
         static const char* kTables[] = {"chests/simple_dungeon", "chests/abandoned_mineshaft", "chests/desert_pyramid",
@@ -472,9 +474,16 @@ Container* World::container(BlockPos pos) {
     return &e.second;
 }
 
+Container* World::findContainer(BlockPos pos) {
+    const BlockPos key = tile::isChest(stateDesc(getBlock(pos.x, pos.y, pos.z)).name) ? tile::chestPrimary(*this, pos) : pos;
+    auto it = containers_.find(posKey(key));
+    return it == containers_.end() ? nullptr : &it->second.second;
+}
+
 std::vector<ItemStack> World::takeContainer(BlockPos pos) {
     std::vector<ItemStack> out;
-    auto it = containers_.find(posKey(pos));
+    const BlockPos key = tile::isChest(stateDesc(getBlock(pos.x, pos.y, pos.z)).name) ? tile::chestPrimary(*this, pos) : pos;
+    auto it = containers_.find(posKey(key));
     if (it == containers_.end()) return out;
     for (const ItemStack& s : it->second.second.items)
         if (!s.empty()) out.push_back(s);

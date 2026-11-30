@@ -42,8 +42,17 @@ Texture2D gui(const std::string& name) {
     return g_gui[name] = t;
 }
 
-int panelHeight(const HudData& d) { return d.screen == 3 ? 168 : 166; }
+int panelHeight(const HudData& d) {
+    if (d.screen == 3 && d.container && d.container->size() > 27) return 256;  // double chest
+    return d.screen == 3 ? 168 : 166;
+}
 int panelWidth(const HudData& d) { return d.screen == 5 ? 276 : 176; }  // MerchantScreen.xSize
+
+// A double chest is 256 GUI pixels tall; shrink the scale so it still fits a 720p window.
+int panelScale(const HudData& d) {
+    const int s = guiScale(d.screenW, d.screenH);
+    return d.inventoryOpen && d.inv ? std::min(s, std::max(1, (d.screenH - 8) / panelHeight(d))) : s;
+}
 
 Rectangle survivalPanel(const HudData& d, int s) {
     const float w = panelWidth(d) * s, h = static_cast<float>(panelHeight(d)) * s;
@@ -54,7 +63,8 @@ Rectangle survivalPanel(const HudData& d, int s) {
 // ShulkerBoxContainer); the item corner, the slot frame being one pixel outside
 Rectangle survivalSlot(const HudData& d, const Rectangle& p, int s, int i) {
     // MerchantScreen: inventory starts at x=108 (100 px right of the other containers), trade list on the left.
-    const int craft = d.screen == 1 ? 3 : 2, invY = d.screen == 3 ? 85 : 84;
+    const bool bigChest = d.screen == 3 && d.container && d.container->size() > 27;
+    const int craft = d.screen == 1 ? 3 : 2, invY = bigChest ? 172 : d.screen == 3 ? 85 : 84;
     const int xoff = d.screen == 5 ? 100 : 0;
     int x = 0, y = 0;
     if (i < 9) { x = 8 + i * 18; y = invY + 58; }
@@ -166,7 +176,7 @@ void drawStats(const HudData& d, int s) {
 
 int survivalSlotAt(const HudData& d, Vector2 m) {
     if (!d.inv) return -1;
-    const int s = guiScale(d.screenW, d.screenH);
+    const int s = panelScale(d);
     const Rectangle p = survivalPanel(d, s);
     const int n = 66 + (d.container ? static_cast<int>(d.container->size()) : 0);
     for (int i = 0; i < n; ++i)
@@ -222,7 +232,7 @@ int inventorySlotAt(const HudData& d, Vector2 m) {
 }
 
 void draw(const HudData& d, Vector2 mouse) {
-    const int s = guiScale(d.screenW, d.screenH);
+    const int s = panelScale(d);
     icons::prepare(d.atlas, s);
 
     if (d.underwater) DrawRectangle(0, 0, d.screenW, d.screenH, {20, 50, 140, 30});
@@ -256,8 +266,8 @@ void draw(const HudData& d, Vector2 mouse) {
         font::draw(name, (d.screenW - font::width(name, s)) / 2, d.screenH - 59 * s, s, {255, 255, 255, a});
     }
 
-    // Creative inventory
-    if (d.inventoryOpen && d.inventory) {
+    // Creative inventory (a world container takes precedence when one is open)
+    if (d.inventoryOpen && d.inventory && !d.container) {
         DrawRectangle(0, 0, d.screenW, d.screenH, {16, 16, 16, 160});
         const Rectangle p = inventoryPanel(d, s);
         DrawRectangleRec(p, {198, 198, 198, 255});
@@ -308,12 +318,18 @@ void draw(const HudData& d, Vector2 mouse) {
         if (d.screen == 5) {  // MerchantScreen: 276x166 panel (villager2.png is 512x256)
             const Texture2D t = gui("villager2");
             if (t.id) blit(t, 0, 0, 276, 166, 0, 0);
-        } else if (d.screen == 3) {  // generic_54: three container rows on top of the player inventory
+        } else if (d.screen == 3) {  // generic_54: three (single) or six (double) container rows
             const Texture2D t = gui("generic_54");
-            blit(t, 0, 0, 176, 3 * 18 + 17, 0, 0);
-            blit(t, 0, 126, 176, 96, 0, 3 * 18 + 17);
+            if (d.container && d.container->size() > 27) blit(t, 0, 0, 176, 256, 0, 0);
+            else {
+                blit(t, 0, 0, 176, 3 * 18 + 17, 0, 0);
+                blit(t, 0, 126, 176, 96, 0, 3 * 18 + 17);
+            }
         } else {
-            blit(gui(d.screen == 0 ? "inventory" : d.screen == 1 ? "crafting_table" : d.screen == 2 ? d.furnaceGui : "shulker_box"), 0, 0, 176, 166, 0, 0);
+            const std::string tex = d.screen == 0 ? "inventory" : d.screen == 1 ? "crafting_table"
+                                  : d.screen == 2 ? d.furnaceGui : d.screen == 6 ? "hopper"
+                                  : d.screen == 7 ? "dispenser" : "shulker_box";
+            blit(gui(tex), 0, 0, 176, 166, 0, 0);
         }
         const int ys = panelHeight(d);
         auto label = [&](const std::string& t, float x, float y) { font::draw(t, static_cast<int>(p.x + x * s), static_cast<int>(p.y + y * s), s, text, false); };

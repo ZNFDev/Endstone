@@ -20,12 +20,17 @@ ItemStack cookResult(ItemId input, const char* type, int& cookTime);
 // AbstractFurnaceTileEntity.getBurnTimes (furnace ticks; blast furnaces and smokers burn twice as fast)
 int fuelTime(ItemId fuel);
 
-// Block entity inventories (chests, barrels, shulker boxes, furnaces), kept by the World
+// Block entity inventories (chests, barrels, shulker boxes, furnaces, hoppers, dispensers, brewing stands), kept by the World
 struct Container {
     std::vector<ItemStack> items;
     int burn = 0, burnTotal = 0, cook = 0, cookTotal = 200;
+    int cooldown = 0;   // hopper transfer delay / dispenser cooldown
+    int fuel = 0;       // brewing stand fuel
+    int brew = 0;       // brewing stand progress
+    int signal = 0;     // comparator output level
 };
-// Slots for a container block ("furnace" 3, chests / barrels / shulker boxes 27), 0 if it has none.
+// Slots for a container block ("furnace" 3, chests / barrels / shulker boxes 27, hopper 5,
+// dispenser / dropper 9, brewing stand 5), 0 if it has none.
 int containerSize(const std::string& block);
 // AbstractFurnaceTileEntity.tick. Returns true while burning (the block's "lit").
 bool furnaceTick(Container& c, const std::string& block);

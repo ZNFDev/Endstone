@@ -83,6 +83,8 @@ public:
     // ---- block entity inventories ----
     // The container at `pos` (created empty for container blocks); nullptr if the block holds none.
     Container* container(BlockPos pos);
+    // Like container(), but never creates an entry — used by hoppers and other tile entities.
+    Container* findContainer(BlockPos pos);
     // Removes and returns the items of the container at `pos` (when the block is broken).
     std::vector<ItemStack> takeContainer(BlockPos pos);
 

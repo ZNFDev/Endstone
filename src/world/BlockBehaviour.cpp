@@ -1,5 +1,6 @@
 #include "world/BlockBehaviour.hpp"
 #include "world/Redstone.hpp"
+#include "world/TileEntities.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -290,6 +291,7 @@ void breakBlock(World& w, BlockPos pos) {
     const BlockId s = get(w, pos);
     if (isAirState(s)) return;
     removeWithOtherHalf(w, pos);
+    tile::onChestChanged(w, pos);
     updateAround(w, pos);
 }
 
@@ -432,6 +434,7 @@ bool placeItem(World& w, ItemId item, const UseContext& c, const std::function<b
     }
     w.setBlock(pos.x, pos.y, pos.z, state);
     if (secondState != BlockId::Air) w.setBlock(second.x, second.y, second.z, secondState);
+    tile::onChestChanged(w, pos);
     updateAround(w, pos);
     if (secondState != BlockId::Air) updateAround(w, second);
     return true;
@@ -464,7 +467,7 @@ bool useBlock(World& w, const UseContext& c) {
         return true;
     }
     if (isA(b, "LeverBlock")) { set(pos, toggle(s, "powered")); return true; }
-    if (isA(b, "AbstractButtonBlock")) { set(pos, withProperty(s, "powered", "true")); return true; }
+    if (isA(b, "AbstractButtonBlock")) { redstone::press(w, pos.x, pos.y, pos.z); return true; }
     if (isA(b, "RepeaterBlock")) { set(pos, withProperty(s, "delay", std::to_string(std::atoi(propertyOf(s, "delay").c_str()) % 4 + 1))); return true; }
     if (isA(b, "ComparatorBlock")) { set(pos, withProperty(s, "mode", propertyOf(s, "mode") == "compare" ? "subtract" : "compare")); return true; }
     if (isA(b, "NoteBlock")) { set(pos, withProperty(s, "note", std::to_string((std::atoi(propertyOf(s, "note").c_str()) + 1) % 25))); return true; }

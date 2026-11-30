@@ -26,6 +26,7 @@
 #include "client/Particles.hpp"
 #include "world/Redstone.hpp"
 #include "world/Farming.hpp"
+#include "world/TileEntities.hpp"
 
 namespace mc::client {
 
@@ -371,6 +372,7 @@ void Game::tick() {
     survivalTick(wasOnGround, prevY);
     particles::tick(kTickSeconds);
     tickDrops();
+    tickTileEntities();
     tickMobs();
 }
 
@@ -731,7 +733,7 @@ void Game::drawFrame(float alpha) {
     d.armorPoints = 0;
     for (const ItemStack& a : armor_) if (!a.empty()) d.armorPoints += armorPoints(a.id);
     d.showAir = !creative_ && air_ < 300;
-    if (!creative_ && inventoryOpen_) {
+    if (inventoryOpen_) {
         d.inv = &inv_; d.cursor = cursor_; d.craftSize = craftSize_; d.grid = &grid_; d.craftOut = craftOutput();
         d.screen = screen_; d.container = openItems(); d.title = screen_ == 5 ? "Trading" : containerTitle_; d.furnaceGui = furnaceGui_;
         if (screen_ >= 2 && screen_ != 5 && !enderOpen_ && !d.container) { inventoryOpen_ = false; closeContainer(); captureMouse(true); }  // block gone
@@ -978,6 +980,23 @@ void Game::playLoop() {
             world_->setBlock(math::floorInt(player_.x + fx * 7), py, math::floorInt(player_.z + fz * 7),
                              findBlock("redstone_lamp"));
             redstone::press(*world_, bx, py, bz);
+        }
+        if (frame == 2 && cfg_.testTile) {  // dev: double chest + hopper + dispenser (--test-tile)
+            const double yaw = player_.yaw * math::kPi / 180.0;
+            const double fx = -std::sin(yaw), fz = std::cos(yaw), rx = -fz, rz = fx;
+            const int py = math::floorInt(player_.y);
+            for (int dx = -3; dx <= 3; ++dx) for (int dz = 0; dz <= 8; ++dz) {
+                const int bx = math::floorInt(player_.x + fx * dz + rx * dx), bz = math::floorInt(player_.z + fz * dz + rz * dx);
+                world_->setBlock(bx, py - 1, bz, findBlock("stone"));
+                for (int dy = 0; dy < 5; ++dy) world_->setBlock(bx, py + dy, bz, BlockId::Air);
+            }
+            const int bx = math::floorInt(player_.x + fx * 3), bz = math::floorInt(player_.z + fz * 3);
+            world_->setBlock(bx, py, bz, findBlock("chest"));
+            world_->setBlock(bx + 1, py, bz, findBlock("chest"));
+            world_->setBlock(bx - 1, py, bz, findBlock("hopper"));
+            world_->setBlock(bx, py, bz + 1, findBlock("dispenser"));
+            mc::tile::onChestChanged(*world_, {bx, py, bz});
+            openContainer({bx, py, bz});
         }
         if (frame == 2 && cfg_.testParticles) {
             const double yaw = player_.yaw * math::kPi / 180.0;

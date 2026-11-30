@@ -77,6 +77,7 @@ struct GameConfig {
     bool testParticles = false;   // dev: particle burst in front of the player
     bool testRedstone = false;    // dev: lever -> wire -> lamp circuit
     bool testTrade = false;       // dev: villager with the trading screen open
+    bool testTile = false;        // dev: double chest, hopper and dispenser with the chest GUI open
     std::string holdItem;         // dev: put this item in the selected hotbar slot (hand rendering screenshots)
 };
 
@@ -142,6 +143,7 @@ private:
     void dropBlockLoot(BlockId state, BlockPos p, ItemId tool);
     void throwItem(ItemStack s);
     void tickDrops();
+    void tickTileEntities();
     void hurt(float amount, const util::DamageSource* src = nullptr, bool exhaustion = true);
     struct PlayerEffect { const potion::Effect* potion = nullptr; int duration = 0, amplifier = 0; };
     std::vector<PlayerEffect> effects_;

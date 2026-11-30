@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
         else if (a == "--test-particles") cfg.testParticles = true;
         else if (a == "--test-redstone") cfg.testRedstone = true;
         else if (a == "--test-trade") cfg.testTrade = true;
+        else if (a == "--test-tile") cfg.testTile = true;
         else if (a == "--hold") cfg.holdItem = next();
         else if (a == "--test-boom") cfg.testBoom = true;
         else if (a == "--menu") cfg.menu = next();

@@ -236,6 +236,8 @@ int fuelTime(ItemId fuel) {
 
 int containerSize(const std::string& b) {
     if (b == "furnace" || b == "blast_furnace" || b == "smoker") return 3;
+    if (b == "hopper" || b == "brewing_stand") return 5;
+    if (b == "dispenser" || b == "dropper") return 9;
     if (b == "chest" || b == "trapped_chest" || b == "barrel" || (b.size() >= 11 && b.compare(b.size() - 11, 11, "shulker_box") == 0)) return 27;
     return 0;
 }

@@ -19,7 +19,7 @@ using saveio::Reader;
 using saveio::Writer;
 
 constexpr char kMagic[8] = {'M', 'C', 'P', 'P', 'W', 'L', 'D', '1'};
-constexpr uint32_t kVersion = 3;
+constexpr uint32_t kVersion = 4;
 
 void writeItem(Writer& w, const ItemStack& s) { w.u16(s.id); w.i32(s.count); w.i32(s.damage); }
 ItemStack readItem(Reader& r) { return {static_cast<ItemId>(r.u16()), r.i32(), r.i32()}; }
@@ -169,6 +169,7 @@ bool Game::saveWorld(const std::string& path) const {
         w.u32(static_cast<uint32_t>(entry.second.items.size()));
         for (const ItemStack& s : entry.second.items) writeItem(w, s);
         w.i32(entry.second.burn); w.i32(entry.second.burnTotal); w.i32(entry.second.cook); w.i32(entry.second.cookTotal);
+        w.i32(entry.second.cooldown); w.i32(entry.second.fuel); w.i32(entry.second.brew); w.i32(entry.second.signal);
     }
 
     w.u32(static_cast<uint32_t>(mobs_.size()));
@@ -245,6 +246,7 @@ bool Game::loadWorld(const std::string& path) {
         c.items.resize(n);
         for (uint32_t j = 0; j < n; ++j) c.items[j] = readItem(r);
         c.burn = r.i32(); c.burnTotal = r.i32(); c.cook = r.i32(); c.cookTotal = r.i32();
+        if (version >= 4) { c.cooldown = r.i32(); c.fuel = r.i32(); c.brew = r.i32(); c.signal = r.i32(); }
         world_->setContainer(p, c);
     }
 

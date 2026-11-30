@@ -343,6 +343,12 @@ bool Game::openContainer(BlockPos pos) {
     } else if (n.size() >= 11 && n.compare(n.size() - 11, 11, "shulker_box") == 0) {
         screen = 4;
         title = "Shulker Box";
+    } else if (n == "hopper") {
+        screen = 6;
+        title = "Hopper";
+    } else if (n == "dispenser" || n == "dropper") {
+        screen = 7;
+        title = n == "dispenser" ? "Dispenser" : "Dropper";
     }
     if (screen < 0) return false;
     screen_ = screen;
