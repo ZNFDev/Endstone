@@ -1473,6 +1473,58 @@ int main() {
         CHECK(propertyOf(w.getBlock(14, y, 8), "lit") == "false", "a lamp does not keep its feeding wire powered");
     }
 
+    // --- phase 5: redstone components ---
+    {
+        World w(12345);
+        w.updateLoading(0, 0, 0, 1000.0);
+        const int y = w.surfaceHeight(8, 10) - 1;
+        // lever -> repeater (facing east) -> wire -> lamp, with a scheduled repeater delay
+        w.setBlock(8, y, 10, blockState("lever", {{"powered", "false"}}));
+        w.setBlock(9, y, 10, blockState("repeater", {{"facing", "east"}, {"delay", "1"}, {"powered", "false"}, {"locked", "false"}}));
+        w.setBlock(10, y, 10, blockState("redstone_wire", {{"power", "0"}}));
+        w.setBlock(11, y, 10, blockState("redstone_lamp", {{"lit", "false"}}));
+        redstone::press(w, 8, y, 10);
+        for (int i = 0; i < 8; ++i) w.tick(0, 0, 0, 0);
+        CHECK(propertyOf(w.getBlock(9, y, 10), "powered") == "true" && propertyOf(w.getBlock(10, y, 10), "power") == "15" &&
+              propertyOf(w.getBlock(11, y, 10), "lit") == "true",
+              "a repeater delays power and drives a wire and lamp");
+        // comparator: back input passes through in compare mode
+        w.setBlock(12, y, 10, blockState("lever", {{"powered", "true"}}));
+        w.setBlock(13, y, 10, blockState("comparator", {{"facing", "east"}, {"mode", "compare"}, {"powered", "false"}}));
+        w.setBlock(14, y, 10, blockState("redstone_wire", {{"power", "0"}}));
+        for (int i = 0; i < 4; ++i) w.tick(0, 0, 0, 0);
+        CHECK(propertyOf(w.getBlock(13, y, 10), "powered") == "true" && propertyOf(w.getBlock(14, y, 10), "power") == "15",
+              "a comparator passes its back input to a wire");
+        // piston: rising edge pushes a block forward, falling edge restores it
+        w.setBlock(8, y, 12, blockState("lever", {{"powered", "false"}}));
+        w.setBlock(9, y, 12, blockState("piston", {{"facing", "east"}, {"extended", "false"}}));
+        w.setBlock(10, y, 12, findBlock("stone"));
+        redstone::press(w, 8, y, 12);
+        for (int i = 0; i < 4; ++i) w.tick(0, 0, 0, 0);
+        CHECK(propertyOf(w.getBlock(9, y, 12), "extended") == "true" && stateDesc(w.getBlock(11, y, 12)).name == "stone" &&
+              stateDesc(w.getBlock(10, y, 12)).name == "piston_head",
+              "a powered piston pushes the block in front of it");
+        w.setBlock(8, y, 12, blockState("lever", {{"powered", "false"}}));
+        for (int i = 0; i < 4; ++i) w.tick(0, 0, 0, 0);
+        CHECK(propertyOf(w.getBlock(9, y, 12), "extended") == "false" && stateDesc(w.getBlock(10, y, 12)).name == "stone",
+              "a piston retracts and pulls its block back");
+        // observer: a change in front produces a two-tick pulse
+        w.setBlock(12, y, 13, blockState("observer", {{"facing", "east"}, {"powered", "false"}}));
+        w.setBlock(13, y, 13, findBlock("stone"));
+        for (int i = 0; i < 2; ++i) w.tick(0, 0, 0, 0);
+        CHECK(propertyOf(w.getBlock(12, y, 13), "powered") == "true", "an observer pulses when its front neighbour changes");
+        for (int i = 0; i < 4; ++i) w.tick(0, 0, 0, 0);
+        CHECK(propertyOf(w.getBlock(12, y, 13), "powered") == "false", "the observer pulse ends after two ticks");
+        // pressure plate: entity presence powers it
+        w.setBlock(14, y, 14, blockState("stone_pressure_plate", {{"powered", "false"}}));
+        redstone::setEntityPresence(w, {{14, y, 14}});
+        w.tick(0, 0, 0, 0);
+        CHECK(propertyOf(w.getBlock(14, y, 14), "powered") == "true", "a pressure plate powers while an entity stands on it");
+        redstone::setEntityPresence(w, {});
+        w.tick(0, 0, 0, 0);
+        CHECK(propertyOf(w.getBlock(14, y, 14), "powered") == "false", "a pressure plate releases when the entity leaves");
+    }
+
     // --- phase 5: tile entity inventories ---
     {
         CHECK(containerSize("hopper") == 5 && containerSize("dispenser") == 9 && containerSize("dropper") == 9 &&

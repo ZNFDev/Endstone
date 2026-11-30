@@ -444,6 +444,7 @@ void onChanged(World& w, BlockPos pos) {
 }
 
 void scheduledBlockTick(World& w, BlockPos pos) {
+    redstone::scheduledTick(w, pos);
     const BlockId s = get(w, pos);
     const std::string& n = nameOf(s);
     if (isCoral(n) && !coralInWater(w, pos, s)) {
@@ -504,7 +505,7 @@ void World::scheduleBlockTick(BlockPos pos, int delay) {
 
 void World::tick(int pcx, int pcz, int radius, int skyDarken) {
     ++time_;
-    if (time_ % 2 == 0) redstone::tick(*this);
+    redstone::tick(*this);
     skyDarken_ = skyDarken;
 
     // edits since the last tick: fluids next to them start flowing, lava meets water, coral checks its water

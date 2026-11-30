@@ -374,6 +374,13 @@ void Game::tick() {
     tickDrops();
     tickTileEntities();
     tickMobs();
+    if (world_) {  // pressure plates read the positions of the player, mobs and item entities
+        std::vector<mc::BlockPos> occupied;
+        occupied.push_back({math::floorInt(player_.x), math::floorInt(player_.y), math::floorInt(player_.z)});
+        for (const auto& m : mobs_) occupied.push_back({math::floorInt(m.x), math::floorInt(m.y), math::floorInt(m.z)});
+        for (const auto& d : drops_) occupied.push_back({math::floorInt(d.x), math::floorInt(d.y), math::floorInt(d.z)});
+        mc::redstone::setEntityPresence(*world_, occupied);
+    }
 }
 
 void Game::breakBlock() {
@@ -974,11 +981,8 @@ void Game::playLoop() {
             }
             const int bx = math::floorInt(player_.x + fx * 3), bz = math::floorInt(player_.z + fz * 3);
             world_->setBlock(bx, py, bz, findBlock("lever"));
-            for (int i = 1; i <= 3; ++i)
-                world_->setBlock(math::floorInt(player_.x + fx * (3 + i)), py, math::floorInt(player_.z + fz * (3 + i)),
-                                 findBlock("redstone_wire"));
-            world_->setBlock(math::floorInt(player_.x + fx * 7), py, math::floorInt(player_.z + fz * 7),
-                             findBlock("redstone_lamp"));
+            for (int i = 1; i <= 3; ++i) world_->setBlock(bx + i, py, bz, findBlock("redstone_wire"));
+            world_->setBlock(bx + 4, py, bz, findBlock("redstone_lamp"));
             redstone::press(*world_, bx, py, bz);
         }
         if (frame == 2 && cfg_.testTile) {  // dev: double chest + hopper + dispenser (--test-tile)
