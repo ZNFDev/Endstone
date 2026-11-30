@@ -22,6 +22,8 @@
 #include "entity/monster/IllusionerEntity.hpp"
 #include "entity/projectile/EvokerFangsEntity.hpp"
 #include "potion/Effects.hpp"
+#include "client/Sound.hpp"
+#include "client/Particles.hpp"
 
 namespace mc::client {
 
@@ -65,6 +67,14 @@ bool Game::mobTypeByName(const std::string& n, entity::MobType& out) {
         {"enderman", entity::MobType::Enderman}, {"witch", entity::MobType::Witch}, {"drowned", entity::MobType::Drowned},
         {"vindicator", entity::MobType::Vindicator}, {"pillager", entity::MobType::Pillager}, {"evoker", entity::MobType::Evoker},
         {"vex", entity::MobType::Vex}, {"illusioner", entity::MobType::Illusioner},
+        {"wolf", entity::MobType::Wolf}, {"ocelot", entity::MobType::Ocelot}, {"cat", entity::MobType::Ocelot},
+        {"horse", entity::MobType::Horse}, {"donkey", entity::MobType::Donkey}, {"mule", entity::MobType::Mule},
+        {"llama", entity::MobType::Llama}, {"panda", entity::MobType::Panda}, {"polar_bear", entity::MobType::PolarBear},
+        {"dolphin", entity::MobType::Dolphin}, {"turtle", entity::MobType::Turtle}, {"pufferfish", entity::MobType::Pufferfish},
+        {"tropical_fish", entity::MobType::TropicalFish}, {"cave_spider", entity::MobType::CaveSpider},
+        {"zombie_villager", entity::MobType::ZombieVillager}, {"silverfish", entity::MobType::Silverfish},
+        {"endermite", entity::MobType::Endermite}, {"guardian", entity::MobType::Guardian}, {"phantom", entity::MobType::Phantom},
+        {"ravager", entity::MobType::Ravager}, {"magma_cube", entity::MobType::MagmaCube},
     };
     for (const auto& [name, type] : kNames)
         if (n == name) { out = type; return true; }
@@ -81,6 +91,8 @@ Game::Game(GameConfig config) : cfg_(std::move(config)) {
     InitWindow(cfg_.width, cfg_.height, "Minecraft 1.14 - C++ / raylib port");
     SetExitKey(KEY_NULL);
     SetTargetFPS(0);
+    sound::init();
+    sound::setMasterVolume(settings_.soundVolume);
 
     // Locate the resource pack (the unpacked `assets` folder of a vanilla jar).
     std::vector<std::string> candidates;
@@ -96,6 +108,7 @@ Game::Game(GameConfig config) : cfg_(std::move(config)) {
         if ((ok = atlas_->init(c, lastError))) break;
         if ((ok = atlas_->init(c + "/assets", lastError))) break;
     }
+    particles::init(atlas_->texture());
     if (!ok) {
         std::fprintf(stderr, "Could not load the resource pack: %s\nPass --assets <folder> (the folder containing textures/).\n", lastError.c_str());
         CloseWindow();
@@ -211,6 +224,8 @@ Game::~Game() {
     unloadMobTextures();
     if (handRT_.id != 0) UnloadRenderTexture(handRT_);
     atlas_.reset();
+    particles::shutdown();
+    sound::shutdown();
     CloseWindow();
 }
 
@@ -301,7 +316,10 @@ void Game::tick() {
         if (d > 0.05) bodyYaw_ += diff * 0.3f;
         else if (std::fabs(diff) > 50.0f) bodyYaw_ += diff - (diff > 0 ? 50.0f : -50.0f);
         prevWalkDist_ = walkDist_;
+        const float prevWalk = walkDist_;
         walkDist_ += static_cast<float>(d) * 0.6f;
+        if (player_.onGround && !player_.flying && static_cast<int>(walkDist_ / 1.6f) != static_cast<int>(prevWalk / 1.6f))
+            sound::play("step", 0.25f, 0.9f + static_cast<float>(std::rand() % 10) / 50.0f);
         prevBob_ = bob_;
         const float target = player_.onGround && !player_.flying ? std::min(0.1f, static_cast<float>(d)) : 0.0f;
         bob_ += (target - bob_) * 0.4f;
@@ -334,9 +352,22 @@ void Game::tick() {
     if (mouseCaptured_ && !inventoryOpen_ && settings_.down("key.attack")) startSwing();
     if (mouseCaptured_ && !inventoryOpen_) {
         if (settings_.down("key.attack") && breakCooldown_ == 0 && targetMob_ < 0) { breakBlock(); breakCooldown_ = 5; }
-        if (settings_.down("key.use") && placeCooldown_ == 0 && useTicks_ == 0) { placeBlock(); placeCooldown_ = 4; }
+        if (settings_.down("key.use") && placeCooldown_ == 0 && useTicks_ == 0) {
+            const ItemStack& held = inv_[selected_];
+            if (itemInfo(held.id).name == "bow") {  // BowItem: shoot a straight arrow from the eyes
+                double dir[3];
+                lookVector(player_.yaw, player_.pitch, dir);
+                const double ex = player_.x, ey = player_.y + player_.eyeHeight() - 0.1, ez = player_.z;
+                arrows_.push_back({ex, ey, ez, ex, ey, ez, dir[0] * 1.6, dir[1] * 1.6, dir[2] * 1.6});
+                arrows_.back().yaw = player_.yaw;
+                arrows_.back().pitch = player_.pitch;
+                sound::play("bow", 0.7f, 1.0f);
+                placeCooldown_ = 20;  // bow pull / shot delay
+            } else { placeBlock(); placeCooldown_ = 4; }
+        }
     }
     survivalTick(wasOnGround, prevY);
+    particles::tick(kTickSeconds);
     tickDrops();
     tickMobs();
 }
@@ -349,6 +380,7 @@ void Game::breakBlock() {
 
 void Game::placeBlock() {
     if (!target_.hit) return;
+    sound::play("place", 0.7f, 0.9f + static_cast<float>(std::rand() % 10) / 50.0f);
     UseContext c;
     c.clicked = target_.block;
     c.face = target_.face;
@@ -657,6 +689,7 @@ void Game::drawFrame(float alpha) {
     drawBreakOverlay();
     drawDrops(alpha);
     drawMobs(alpha);
+    particles::draw(camera_, alpha);
     if (settings_.thirdPerson != 0 && !dead_) {
         const float root[12] = {1, 0, 0, static_cast<float>(px), 0, 1, 0, static_cast<float>(py - player_.eyeHeight()), 0, 0, 1, static_cast<float>(pz)};
         PlayerPose pose;
@@ -888,6 +921,14 @@ void Game::playLoop() {
                 const double side = (i - 1) * 1.6, ahead = 3.0 + i * 0.6;
                 entities_.push_back(std::make_unique<entity::EvokerFangsEntity>(world_.get(), player_.x + fx * ahead + rx * side, py + 1, player_.z + fz * ahead + rz * side, 0.0f, 0, nullptr));
             }
+        }
+        if (frame == 2 && cfg_.testParticles) {
+            const double yaw = player_.yaw * math::kPi / 180.0;
+            const double fx = -std::sin(yaw), fz = std::cos(yaw);
+            particles::blockBreak(findBlock("stone"), player_.x + fx * 3, player_.y + 1.2, player_.z + fz * 3, 30);
+            particles::flame(player_.x + fx * 3, player_.y + 1.2, player_.z + fz * 3, 12);
+            particles::heart(player_.x + fx * 3, player_.y + 1.5, player_.z + fz * 3, 6);
+            particles::crit(player_.x + fx * 3, player_.y + 1.5, player_.z + fz * 3, 12);
         }
         if (frame == 2 && cfg_.testVoid) player_.teleport(player_.x, -40, player_.z);
         if (frame == 2 && cfg_.testDeath) { dead_ = false; health_ = 20; hurt(100.0f, &util::DamageSource::FALL); }

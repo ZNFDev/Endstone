@@ -178,12 +178,26 @@ void tickFree(Mob& m, World& w, JavaRandom& r) {
 
 }  // namespace
 
-bool isMonster(MobType t) { return t == MobType::Zombie || t == MobType::Skeleton || t == MobType::Creeper || t == MobType::Spider; }
+bool isMonster(MobType t) {
+    switch (t) {
+        case MobType::Zombie: case MobType::Skeleton: case MobType::Creeper: case MobType::Spider:
+        case MobType::Husk: case MobType::Stray: case MobType::WitherSkeleton: case MobType::Slime:
+        case MobType::Enderman: case MobType::Witch: case MobType::Drowned: case MobType::Vindicator:
+        case MobType::Pillager: case MobType::Evoker: case MobType::Vex: case MobType::Illusioner:
+        case MobType::CaveSpider: case MobType::ZombieVillager: case MobType::Silverfish: case MobType::Endermite:
+        case MobType::Guardian: case MobType::Phantom: case MobType::Ravager: case MobType::MagmaCube:
+            return true;
+        default: return false;
+    }
+}
 
-bool isWaterMob(MobType t) { return t == MobType::Squid || t == MobType::Cod || t == MobType::Salmon; }
+bool isWaterMob(MobType t) {
+    return t == MobType::Squid || t == MobType::Cod || t == MobType::Salmon || t == MobType::Dolphin ||
+           t == MobType::Turtle || t == MobType::Pufferfish || t == MobType::TropicalFish || t == MobType::Guardian;
+}
 
 const MobInfo& mobInfo(MobType t) {
-    static const MobInfo kInfo[26] = {
+    static const MobInfo kInfo[static_cast<int>(MobType::MobTypeCount)] = {
         {"pig", 0.9f, 0.9f, 10, 0.25f, 1.25f},
         {"cow", 0.9f, 1.4f, 10, 0.2f, 2.0f},
         {"sheep", 0.9f, 1.3f, 8, 0.23f, 1.25f},
@@ -210,6 +224,26 @@ const MobInfo& mobInfo(MobType t) {
         {"evoker", 0.6f, 1.95f, 24, 0.5f, 1.0f},
         {"vex", 0.4f, 0.8f, 14, 0.5f, 1.0f},
         {"illusioner", 0.6f, 1.95f, 32, 0.5f, 1.0f},
+        {"wolf", 0.6f, 0.85f, 8, 0.3f, 16.0f},
+        {"ocelot", 0.6f, 0.7f, 10, 0.3f, 16.0f},
+        {"horse", 1.4f, 1.6f, 30, 0.25f, 16.0f},
+        {"donkey", 1.4f, 1.6f, 30, 0.25f, 16.0f},
+        {"mule", 1.4f, 1.6f, 30, 0.25f, 16.0f},
+        {"llama", 0.9f, 1.87f, 30, 0.25f, 16.0f},
+        {"panda", 1.3f, 1.25f, 20, 0.25f, 16.0f},
+        {"polar_bear", 1.3f, 1.4f, 30, 0.3f, 16.0f},
+        {"dolphin", 0.9f, 0.6f, 10, 0.2f, 16.0f},
+        {"turtle", 1.2f, 0.4f, 20, 0.2f, 16.0f},
+        {"pufferfish", 0.7f, 0.7f, 3, 0.2f, 16.0f},
+        {"tropical_fish", 0.5f, 0.4f, 3, 0.2f, 16.0f},
+        {"cave_spider", 0.7f, 0.5f, 12, 0.3f, 16.0f},
+        {"zombie_villager", 0.6f, 1.95f, 20, 0.23f, 16.0f},
+        {"silverfish", 0.4f, 0.3f, 8, 0.25f, 16.0f},
+        {"endermite", 0.4f, 0.3f, 8, 0.25f, 16.0f},
+        {"guardian", 0.85f, 0.85f, 30, 0.2f, 16.0f},
+        {"phantom", 0.9f, 0.5f, 20, 0.3f, 16.0f},
+        {"ravager", 1.95f, 2.2f, 100, 0.3f, 16.0f},
+        {"magma_cube", 0.7f, 0.7f, 4, 0.3f, 16.0f},
     };
     return kInfo[static_cast<int>(t)];
 }
@@ -458,10 +492,17 @@ void spawnChunkMobs(const World& w, int cx, int cz, JavaRandom& r, std::vector<M
         MobType type;
         if (mushroom) type = MobType::Mooshroom;
         else {
-            const int roll = r.nextInt(rabbits ? 44 : 40);
-            if (roll >= 40) type = MobType::Rabbit;
+            const int roll = r.nextInt(rabbits ? 54 : 50);
+            if (roll >= 50) type = MobType::Rabbit;
             else if (noAnimals) continue;
-            else type = roll < 12 ? MobType::Sheep : roll < 22 ? MobType::Pig : roll < 32 ? MobType::Chicken : MobType::Cow;
+            else if (roll < 12) type = MobType::Sheep;
+            else if (roll < 22) type = MobType::Pig;
+            else if (roll < 32) type = MobType::Chicken;
+            else if (roll < 40) type = MobType::Cow;
+            else if (roll < 43 && (biome.find("forest") != std::string::npos || biome.find("taiga") != std::string::npos)) type = MobType::Wolf;
+            else if (roll < 46 && biome.find("jungle") != std::string::npos) type = MobType::Ocelot;
+            else if (roll < 48 && (biome.find("plains") != std::string::npos || biome.find("savanna") != std::string::npos)) type = MobType::Horse;
+            else if (roll < 50 && (biome.find("savanna") != std::string::npos || biome.find("mountain") != std::string::npos)) type = MobType::Llama;
             if (biome.rfind("desert", 0) == 0) type = MobType::Rabbit;
         }
         int x = cx * 16 + r.nextInt(16), z = cz * 16 + r.nextInt(16);
@@ -505,8 +546,8 @@ void spawnChunkMobs(const World& w, int cx, int cz, JavaRandom& r, std::vector<M
     }
 }
 
-void spawnNaturalMobs(const World& w, int pcx, int pcz, JavaRandom& r, std::vector<Mob>& mobs) {
-    int water = 0, bats = 0;
+void spawnNaturalMobs(const World& w, int pcx, int pcz, JavaRandom& r, std::vector<Mob>& mobs, int waterCount, int batCount) {
+    int water = std::max(0, waterCount), bats = std::max(0, batCount);
     for (const Mob& m : mobs) {
         const double dx = m.x - (pcx * 16 + 8), dz = m.z - (pcz * 16 + 8);
         if (dx * dx + dz * dz > 128.0 * 128.0) continue;
@@ -536,8 +577,11 @@ void spawnNaturalMobs(const World& w, int pcx, int pcz, JavaRandom& r, std::vect
         MobType t = MobType::Squid;
         int group = 1 + r.nextInt(4);
         const int roll = r.nextInt(25);
+        const bool warm = biome.find("warm") != std::string::npos;
         if (river) t = roll < 5 ? MobType::Salmon : MobType::Squid;
         else if (roll < 15) { t = cold ? MobType::Salmon : MobType::Cod; group = 3 + r.nextInt(4); }
+        else if (warm && roll < 19) { t = r.nextBoolean() ? MobType::Pufferfish : MobType::TropicalFish; group = 1 + r.nextInt(3); }
+        else if (warm && roll < 22) { t = MobType::Dolphin; group = 1 + r.nextInt(3); }
         for (int i = 0; i < group; ++i) {
             const double ox = x + 0.5 + r.nextInt(5) - r.nextInt(5), oz = z + 0.5 + r.nextInt(5) - r.nextInt(5);
             if (fluidState(w.getBlock(static_cast<int>(std::floor(ox)), y, static_cast<int>(std::floor(oz)))).type == FluidType::Water) make(t, ox, y + 0.1, oz);
@@ -550,9 +594,8 @@ void spawnNaturalMobs(const World& w, int pcx, int pcz, JavaRandom& r, std::vect
         make(MobType::Bat, x + 0.5, y, z + 0.5);
 }
 
-void spawnMonsters(const World& w, int pcx, int pcz, double px, double pz, JavaRandom& r, std::vector<Mob>& mobs) {
-    int monsters = 0;
-    for (const Mob& m : mobs) monsters += isMonster(m.type) ? 1 : 0;
+void spawnMonsters(const World& w, int pcx, int pcz, double px, double pz, JavaRandom& r, std::vector<Mob>& mobs, int monsterCount) {
+    int monsters = std::max(0, monsterCount);
     if (monsters >= 70) return;
     const int cx = pcx + r.nextInt(17) - 8, cz = pcz + r.nextInt(17) - 8;
     if (!w.getChunk(cx, cz)) return;
@@ -572,8 +615,11 @@ void spawnMonsters(const World& w, int pcx, int pcz, double px, double pz, JavaR
     const std::string biome = biomeInfo(w.getBiome(x, z)).name;
     if (biome.rfind("mushroom", 0) == 0) return;
     // Biome monster list: spider 100, zombie 95 (+5 zombie villagers), skeleton 100, creeper 100
-    const int roll = r.nextInt(400);
-    const MobType t = roll < 100 ? MobType::Spider : roll < 200 ? MobType::Zombie : roll < 300 ? MobType::Skeleton : MobType::Creeper;
+    const int roll = r.nextInt(500);
+    MobType t = roll < 100 ? MobType::Spider : roll < 200 ? MobType::Zombie : roll < 300 ? MobType::Skeleton : roll < 400 ? MobType::Creeper
+              : roll < 420 ? MobType::CaveSpider : roll < 440 ? MobType::Silverfish : roll < 455 ? MobType::Endermite
+              : roll < 475 ? MobType::ZombieVillager : roll < 490 ? MobType::Guardian : MobType::Phantom;
+    if (biome.find("ocean") == std::string::npos && (t == MobType::Guardian || t == MobType::Dolphin)) t = MobType::Zombie;
     if (t == MobType::Spider && (blockInfo(w.getBlock(x + 1, y, z)).collidable || blockInfo(w.getBlock(x - 1, y, z)).collidable)) return;  // 1.4 wide
     const int group = t == MobType::Spider ? 1 : 1 + r.nextInt(4);
     for (int i = 0; i < group; ++i) {

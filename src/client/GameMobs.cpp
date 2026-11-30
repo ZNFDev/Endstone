@@ -6,6 +6,9 @@
 #include <set>
 
 #include "client/Game.hpp"
+#include "client/Sound.hpp"
+#include "client/Particles.hpp"
+#include "entity/GenericMobEntity.hpp"
 #include "client/MobRenderer.hpp"
 #include "world/BlockBehaviour.hpp"
 #include "core/MathHelper.hpp"
@@ -34,16 +37,25 @@ void Game::tickMobs() {
         }
     }
     JavaRandom& r = world_->random();
+    int waterCount = 0, batCount = 0, monsterCount = 0;
+    for (const auto& up : entities_) {
+        if (!up || up->removed) continue;
+        const auto* gm = dynamic_cast<const entity::GenericMobEntity*>(up.get());
+        if (!gm) continue;
+        if (entity::isWaterMob(gm->mobType())) ++waterCount;
+        if (gm->mobType() == entity::MobType::Bat) ++batCount;
+        if (entity::isMonster(gm->mobType())) ++monsterCount;
+    }
     if (mobs_.size() + entities_.size() < kMaxMobs)
         { const size_t before = mobs_.size();
-          entity::spawnNaturalMobs(*world_, math::floorInt(player_.x) >> 4, math::floorInt(player_.z) >> 4, r, mobs_);
+          entity::spawnNaturalMobs(*world_, math::floorInt(player_.x) >> 4, math::floorInt(player_.z) >> 4, r, mobs_, waterCount, batCount);
           convertMobs(before); }
     for (entity::Mob& m : mobs_)  // water creatures and bats despawn far from the player
         if ((entity::isWaterMob(m.type) || m.type == entity::MobType::Bat) &&
             (m.x - player_.x) * (m.x - player_.x) + (m.z - player_.z) * (m.z - player_.z) > 128.0 * 128.0) m.deathTime = 21;
     if (!dead_ && mobs_.size() + entities_.size() < kMaxMobs) {
         const size_t before = mobs_.size();
-        entity::spawnMonsters(*world_, math::floorInt(player_.x) >> 4, math::floorInt(player_.z) >> 4, player_.x, player_.z, r, mobs_);
+        entity::spawnMonsters(*world_, math::floorInt(player_.x) >> 4, math::floorInt(player_.z) >> 4, player_.x, player_.z, r, mobs_, monsterCount);
         convertMobs(before);  // the position / pack logic stays in Mob.cpp; the mobs themselves are ported entities
     }
     for (entity::Mob& m : mobs_) {  // MobEntity.checkDespawn: gone beyond 128 blocks, a 1 in 800 chance per tick beyond 32 once idle
@@ -290,6 +302,9 @@ void Game::attackMob() {
         Entity& e = *entities_[static_cast<size_t>(targetEntity_)];
         const float dmg = creative_ ? 1000.0f : entity::attackDamage(inv_[selected_].id);
         auto src = DamageSource::causePlayerDamage(playerProxy_.get());
+        sound::play("hit", 0.8f, 0.9f + static_cast<float>(std::rand() % 10) / 50.0f);
+        particles::crit(e.posX, e.posY + 1.0, e.posZ);
+        e.killedByPlayer = true;
         if (e.attackEntityFrom(*src, dmg)) {
             food_.addExhaustion(0.1f);
             if (!creative_) damageItem(inv_[selected_], std::string(itemInfo(inv_[selected_].id).cls) == "SwordItem" ? 1 : 2);
@@ -299,6 +314,8 @@ void Game::attackMob() {
     if (targetMob_ < 0) return;
     entity::Mob& m = mobs_[static_cast<size_t>(targetMob_)];
     const float dmg = creative_ ? 1000.0f : entity::attackDamage(inv_[selected_].id);
+    sound::play("hit", 0.8f, 0.9f + static_cast<float>(std::rand() % 10) / 50.0f);
+    particles::crit(m.x, m.y + 1.0, m.z);
     if (entity::hurtMob(m, dmg, player_.x, player_.z, world_->random())) {
         food_.addExhaustion(0.1f);
         if (!creative_) damageItem(inv_[selected_], std::string(itemInfo(inv_[selected_].id).cls) == "SwordItem" ? 1 : 2);

@@ -6,6 +6,7 @@
 #include "client/Game.hpp"
 #include "client/MobRenderer.hpp"
 #include "entity/projectile/EvokerFangsEntity.hpp"
+#include "entity/GenericMobEntity.hpp"
 #include "entity/monster/HuskEntity.hpp"
 #include "entity/monster/SlimeEntity.hpp"
 #include "entity/monster/EndermanEntity.hpp"
@@ -65,6 +66,16 @@ void Game::setupEntities() {
     entity::WorldHooks::difficultyId = 2;  // Normal (Settings has no difficulty yet)
 }
 
+static bool spawnGenericMob(entity::MobType type, double x, double y, double z, float yaw, mc::World* world,
+                            std::vector<std::unique_ptr<entity::Entity>>& out) {
+    if (type < entity::MobType::Wolf || type >= entity::MobType::MobTypeCount) return false;
+    auto e = entity::spawn<entity::GenericMobEntity>(entity::GenericMobEntity::typeFor(type), world, type);
+    e->setLocationAndAngles(x, y, z, yaw, 0.0f);
+    e->rotationYawHead = e->renderYawOffset = e->prevRotationYawHead = e->prevRenderYawOffset = yaw;
+    out.push_back(std::move(e));
+    return true;
+}
+
 bool Game::spawnAnimal(const entity::Mob& m) {
     std::unique_ptr<entity::LivingEntity> e;
     switch (m.type) {
@@ -94,7 +105,7 @@ bool Game::spawnAnimal(const entity::Mob& m) {
             e = std::move(sh);
             break;
         }
-        default: return false;
+        default: return spawnGenericMob(m.type, m.x, m.y, m.z, m.bodyYaw, world_.get(), entities_);
     }
     e->setLocationAndAngles(m.x, m.y, m.z, m.bodyYaw, 0.0f);
     e->rotationYawHead = e->renderYawOffset = e->prevRotationYawHead = e->prevRenderYawOffset = m.bodyYaw;
@@ -181,7 +192,7 @@ bool Game::spawnHostile(MobType type, double x, double y, double z, float yaw) {
         }
         case MobType::Creeper: e = entity::spawn<entity::CreeperEntity>(world_.get()); break;
         case MobType::Spider: e = entity::spawn<entity::SpiderEntity>(world_.get()); break;
-        default: return false;
+        default: return spawnGenericMob(type, x, y, z, yaw, world_.get(), entities_);
     }
     e->setLocationAndAngles(x, y, z, yaw, 0.0f);
     e->rotationYawHead = e->renderYawOffset = e->prevRotationYawHead = e->prevRenderYawOffset = yaw;
@@ -214,7 +225,7 @@ void Game::tickEntities() {
         if (le.getHealth() <= 0.0f && le.dead) {
             const std::string table = e.getLootTableName();
             if (!table.empty())
-            for (const ItemStack& s : lootDrops(table, BlockId::Air, kNoItem, true, r))
+            for (const ItemStack& s : lootDrops(table, BlockId::Air, kNoItem, e.killedByPlayer, r))
                 spawnDrop(s, e.posX, e.posY + 0.5, e.posZ, r.nextDouble() * 0.2 - 0.1, 0.2, r.nextDouble() * 0.2 - 0.1);
             le.dead = false;  // paid out
         }
@@ -227,9 +238,7 @@ void Game::tickEntities() {
 static entity::Mob viewOf(const Entity& e, float alpha) {
     entity::Mob m;
     const std::string& n = e.getType().name;
-    m.type = n == "illusioner" ? MobType::Illusioner : n == "evoker" ? MobType::Evoker : n == "vex" ? MobType::Vex : n == "vindicator" ? MobType::Vindicator : n == "pillager" ? MobType::Pillager : n == "drowned" ? MobType::Drowned : n == "witch" ? MobType::Witch : n == "enderman" ? MobType::Enderman : n == "slime" ? MobType::Slime : n == "husk" ? MobType::Husk : n == "stray" ? MobType::Stray : n == "wither_skeleton" ? MobType::WitherSkeleton : n == "zombie" ? MobType::Zombie : n == "skeleton" ? MobType::Skeleton : n == "creeper" ? MobType::Creeper : n == "spider" ? MobType::Spider
-           : n == "bat" ? MobType::Bat : n == "rabbit" ? MobType::Rabbit : n == "mooshroom" ? MobType::Mooshroom : n == "squid" ? MobType::Squid : n == "cod" ? MobType::Cod : n == "salmon" ? MobType::Salmon
-           : n == "pig" ? MobType::Pig : n == "cow" ? MobType::Cow : n == "sheep" ? MobType::Sheep : MobType::Chicken;
+    if (!Game::mobTypeByName(n, m.type)) m.type = MobType::Chicken;
     m.onGround = e.onGround;
     if (const auto* a = dynamic_cast<const entity::AgeableEntity*>(&e)) m.child = a->isChild();
     m.inWater = e.isInWater();

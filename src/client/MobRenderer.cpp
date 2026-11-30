@@ -527,6 +527,85 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
             spider(parts, headPitch, headYaw, swing, swingAmt);
             eyes = true;
             break;
+        // ---- phase 3: the rest of the overworld (simple box models on the vanilla entity textures) ----
+        case MobType::Wolf: case MobType::Ocelot: case MobType::Panda: case MobType::PolarBear: {
+            texture = m.type == MobType::Wolf ? "wolf/wolf" : m.type == MobType::Ocelot ? "cat/ocelot"
+                    : m.type == MobType::Panda ? "panda/panda" : "bear/polarbear";
+            const float s = m.type == MobType::PolarBear ? 1.4f : m.type == MobType::Panda ? 1.3f : 1.0f;
+            parts.push_back({{{-4, -4, -6, 8, 8, 6, 0, 0}}, {0, 12 * s, -8 * s}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-5, -8, -7, 10, 16, 8, 28, 8}}, {0, 11 * s, 2 * s}, {kPi / 2, 0, 0}});
+            legs(parts, 12 * s, swing, swingAmt);
+            break;
+        }
+        case MobType::Horse: case MobType::Donkey: case MobType::Mule: case MobType::Llama: {
+            texture = m.type == MobType::Llama ? "llama/creamy" : "horse/horse_brown";
+            parts.push_back({{{-3, -6, -4, 6, 8, 5, 0, 0}}, {0, 22, -10}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-3, -10, -3, 6, 12, 3, 0, 16}}, {0, 18, -6}, {0.5f, 0, 0}});  // neck
+            parts.push_back({{{-5, -10, -8, 10, 18, 9, 0, 36}}, {0, 16, 2}, {kPi / 2, 0, 0}});
+            legs(parts, 16, swing, swingAmt);
+            break;
+        }
+        case MobType::Dolphin: case MobType::TropicalFish: case MobType::Pufferfish: {
+            texture = m.type == MobType::Dolphin ? "dolphin" : m.type == MobType::Pufferfish ? "fish/pufferfish" : "fish/tropical_a";
+            const float sc = m.type == MobType::Dolphin ? 1.6f : 1.0f;
+            parts.push_back({{{-4, -4, -8, 8, 8, 16, 0, 0}}, {0, 12, 0}, {0, 0, 0}});
+            parts.push_back({{{-2, -2, -3, 4, 4, 3, 0, 24}}, {0, 12, -8 * sc}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-1, -4, 8, 2, 8, 6, 0, 40}}, {0, 12, 8 * sc}, {0, 0, 0}});  // tail
+            break;
+        }
+        case MobType::Turtle: {
+            texture = "turtle/big_sea_turtle";
+            parts.push_back({{{-6, -2, -8, 12, 4, 16, 0, 0}}, {0, 6, 0}, {0, 0, 0}});  // shell
+            parts.push_back({{{-2, -2, -4, 4, 4, 4, 0, 20}}, {0, 6, -10}, {headPitch, headYaw, 0}});
+            legs(parts, 6, swing, swingAmt);
+            break;
+        }
+        case MobType::CaveSpider: {
+            texture = "spider/cave_spider";
+            spider(parts, headPitch, headYaw, swing, swingAmt);
+            eyes = true;
+            break;
+        }
+        case MobType::ZombieVillager: {
+            texture = "zombie/zombie_villager";
+            texH = 64.0f;
+            biped(parts, false, {headPitch, headYaw, swing, swingAmt, ageT, m.swingProgress > 0 ? 1.0f - m.swingProgress : 0.0f, m.aggressive, 1});
+            break;
+        }
+        case MobType::Silverfish: case MobType::Endermite: {
+            texture = m.type == MobType::Silverfish ? "silverfish" : "endermite";
+            for (int i = 0; i < 5; ++i)
+                parts.push_back({{{-2, -2, -2, 4, 4, 3, 0, 0}}, {0.0f, 4.0f, static_cast<float>(-4 + i * 3)}, {0, 0, 0}});
+            break;
+        }
+        case MobType::Guardian: {
+            texture = "guardian";
+            parts.push_back({{{-8, -8, -8, 16, 16, 16, 0, 0}}, {0, 12, 0}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-2, -2, -1, 4, 4, 2, 0, 32}}, {0, 12, -9}, {0, 0, 0}});  // eye
+            break;
+        }
+        case MobType::Phantom: {
+            texture = "phantom";
+            parts.push_back({{{-5, -2, -8, 10, 4, 16, 0, 0}}, {0, 20, 0}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-16, 0, 0, 16, 1, 10, 0, 20}}, {-5, 20, 0}, {0, std::cos(ageT * 0.2f) * 0.3f, 0.2f}, {}});
+            parts.push_back({{{0, 0, 0, 16, 1, 10, 0, 20, 0, true}}, {5, 20, 0}, {0, -std::cos(ageT * 0.2f) * 0.3f, -0.2f}, {}});
+            break;
+        }
+        case MobType::Ravager: {
+            texture = "illager/ravager";
+            texH = 64.0f;
+            parts.push_back({{{-8, -10, -6, 16, 12, 12, 0, 0}}, {0, 24, -6}, {headPitch, headYaw, 0}});
+            parts.push_back({{{-10, -12, -10, 20, 18, 14, 0, 30}}, {0, 20, 4}, {kPi / 2, 0, 0}});
+            legs(parts, 20, swing, swingAmt);
+            break;
+        }
+        case MobType::MagmaCube: {
+            texture = "slime/magmacube";
+            parts.push_back({{{-4, 16, -4, 8, 8, 8, 0, 16}, {-4.25f, 17, -4.5f, 2, 2, 2, 32, 0}, {1.25f, 17, -4.5f, 2, 2, 2, 32, 4}}, {0, 0, 0}, {0, 0, 0}});
+            overlay.push_back({{{-5, 15, -5, 10, 10, 10, 0, 0}}, {0, 0, 0}, {0, 0, 0}});
+            overlayTexture = "slime/magmacube";
+            break;
+        }
         case MobType::Chicken: {
             texture = "chicken";
             const float a = std::cos(swing * 0.6662f) * 1.4f * swingAmt, b = std::cos(swing * 0.6662f + kPi) * 1.4f * swingAmt;

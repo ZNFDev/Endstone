@@ -12,6 +12,8 @@
 #include <rlgl.h>
 
 #include "client/ItemIcons.hpp"
+#include "client/Sound.hpp"
+#include "client/Particles.hpp"
 #include "entity/LivingEntity.hpp"
 #include "core/MathHelper.hpp"
 #include "world/Crafting.hpp"
@@ -99,7 +101,7 @@ void Game::tickDrops() {
             const int before = d.stack.count;
             ItemStack left = d.stack;
             // giveItem is all-or-nothing per call; add one at a time so partial pickups work
-            while (left.count > 0 && giveItem({left.id, 1, left.damage})) --left.count;
+            while (left.count > 0 && giveItem({left.id, 1, left.damage})) { --left.count; sound::play("click", 0.35f, 1.2f); }
             d.stack = left;
             if (left.count != before) d.age = std::max(d.age, 6000 - 1);  // picked up (fully or partly)
             if (left.count > 0) d.age = d.pickupDelay;
@@ -142,6 +144,8 @@ void Game::hurt(float amount, const util::DamageSource* src, bool exhaustion) {
         health_ -= amount;
         hurtTime_ = 10;
     }
+    sound::play("hurt", 0.8f, 0.9f + static_cast<float>(std::rand() % 10) / 50.0f);
+    particles::crit(player_.x, player_.y + 1.0, player_.z, 4);
     if (exhaustion) food_.addExhaustion(src ? src->getHungerDamage() : 0.1f);
     if (src) deathCause_ = src->deathMessageKey();
     if (health_ <= 0) die();
@@ -269,6 +273,8 @@ void Game::survivalTick(bool wasOnGround, double prevY) {
                 if (canHarvest(tool, s)) dropBlockLoot(s, breakPos_, tool);
                 dropContainer(breakPos_);
                 mc::breakBlock(*world_, breakPos_);
+                sound::play("break", 0.7f, 0.9f + static_cast<float>(std::rand() % 10) / 50.0f);
+                particles::blockBreak(s, breakPos_.x + 0.5, breakPos_.y + 0.5, breakPos_.z + 0.5);
                 damageItem(inv_[selected_], 1);  // ItemStack.damageItem on block break
                 food_.addExhaustion(0.005f);
                 breaking_ = false;
@@ -284,6 +290,8 @@ void Game::survivalTick(bool wasOnGround, double prevY) {
     if (edible && mouseCaptured_ && !inventoryOpen_ && settings_.down("key.use")) {
         if (++useTicks_ >= (hn == "dried_kelp" ? 16 : 32)) {
             food_.add(hi.hunger, hi.saturation);
+            sound::play("eat", 0.7f, 0.9f + static_cast<float>(std::rand() % 10) / 50.0f);
+            particles::heart(player_.x, player_.y + 1.4, player_.z, 2);
             if (hn == "golden_apple") addEffect(potion::Effects::REGENERATION, 100, 1);
             else if (hn == "enchanted_golden_apple") { addEffect(potion::Effects::REGENERATION, 600, 1); addEffect(potion::Effects::ABSORPTION, 600, 1); }
             else if (hn == "rotten_flesh") addEffect(potion::Effects::HUNGER, 600, 0);

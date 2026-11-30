@@ -52,6 +52,7 @@
 #include "world/Survival.hpp"
 #include "world/Crafting.hpp"
 #include "entity/Mob.hpp"
+#include "entity/GenericMobEntity.hpp"
 #include <vector>
 #include "world/Item.hpp"
 #include <fstream>
@@ -1419,6 +1420,22 @@ int main() {
         CHECK(!isArmor(pick) && armorSlotFor(pick) < 0, "a pickaxe is not armour");
         CHECK(entity::LivingEntity::damageAfterAbsorb(10.0f, 17.0f, 2.0f) < 6.0f,
               "full diamond armour cuts a 10 point hit below 6");
+    }
+
+    // --- phase 3: the rest of the overworld mob registry ---
+    {
+        CHECK(static_cast<int>(entity::MobType::MobTypeCount) == 46, "mob registry has 46 types (26 original + 20 new)");
+        CHECK(std::string(entity::mobInfo(entity::MobType::Wolf).name) == "wolf" &&
+              std::string(entity::mobInfo(entity::MobType::MagmaCube).name) == "magma_cube",
+              "new mob info names are registered");
+        CHECK(entity::isMonster(entity::MobType::CaveSpider) && entity::isMonster(entity::MobType::Phantom) &&
+              !entity::isMonster(entity::MobType::Wolf) && !entity::isMonster(entity::MobType::Horse),
+              "monster classification covers the new hostile mobs");
+        CHECK(entity::isWaterMob(entity::MobType::Dolphin) && entity::isWaterMob(entity::MobType::Pufferfish) &&
+              !entity::isWaterMob(entity::MobType::Wolf), "water mob classification includes the new aquatic mobs");
+        CHECK(std::string(entity::GenericMobEntity::typeFor(entity::MobType::Wolf).name) == "wolf" &&
+              entity::GenericMobEntity::typeFor(entity::MobType::Ravager).classification == entity::EntityClassification::Monster,
+              "generic entity types carry the registry name and classification");
     }
 
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");

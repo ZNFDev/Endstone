@@ -11,6 +11,7 @@
 
 #include "client/BitmapFont.hpp"
 #include "client/Game.hpp"
+#include "client/Sound.hpp"
 #include "core/Json.hpp"
 
 #include <raymath.h>
@@ -161,6 +162,7 @@ void Game::applySettings() {
     SetTargetFPS(settings_.maxFps >= 260 ? 0 : settings_.maxFps);
     hud::setGuiScale(settings_.guiScale);
     if (settings_.fullscreen != IsWindowFullscreen()) ToggleFullscreen();
+    sound::setMasterVolume(settings_.soundVolume);
 }
 
 void Game::openMenu(Menu m) {

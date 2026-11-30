@@ -112,6 +112,7 @@ void Settings::load(const std::string& path) {
         else if (k == "ao") smoothLighting = v != "0";
         else if (k == "autoJump") autoJump = b;
         else if (k == "mouseSensitivity") sensitivity = n;
+        else if (k == "soundCategory_master") soundVolume = n;
         else if (k == "invertYMouse") invertMouse = b;
         else if (k.rfind("key_", 0) == 0)
             for (KeyBind& kb : keys)
@@ -126,6 +127,7 @@ void Settings::save(const std::string& path) const {
     f << "autoJump:" << (autoJump ? "true" : "false") << "\n";
     f << "invertYMouse:" << (invertMouse ? "true" : "false") << "\n";
     f << "mouseSensitivity:" << fmt(sensitivity) << "\n";
+    f << "soundCategory_master:" << fmt(soundVolume) << "\n";
     f << "fov:" << fmt((fov - 70.0f) / 40.0f) << "\n";
     f << "gamma:" << fmt(gamma) << "\n";
     f << "renderDistance:" << renderDistance << "\n";

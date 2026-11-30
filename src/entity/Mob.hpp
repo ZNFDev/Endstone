@@ -15,7 +15,14 @@ class World;
 
 namespace mc::entity {
 
-enum class MobType : uint8_t { Pig, Cow, Sheep, Chicken, Mooshroom, Rabbit, Squid, Cod, Salmon, Bat, Zombie, Skeleton, Creeper, Spider, Husk, Stray, WitherSkeleton, Slime, Enderman, Witch, Drowned, Vindicator, Pillager, Evoker, Vex, Illusioner };
+enum class MobType : uint8_t {
+    Pig, Cow, Sheep, Chicken, Mooshroom, Rabbit, Squid, Cod, Salmon, Bat, Zombie, Skeleton, Creeper, Spider, Husk, Stray,
+    WitherSkeleton, Slime, Enderman, Witch, Drowned, Vindicator, Pillager, Evoker, Vex, Illusioner,
+    // phase 3: the rest of the overworld
+    Wolf, Ocelot, Horse, Donkey, Mule, Llama, Panda, PolarBear, Dolphin, Turtle, Pufferfish, TropicalFish,
+    CaveSpider, ZombieVillager, Silverfish, Endermite, Guardian, Phantom, Ravager, MagmaCube,
+    MobTypeCount
+};
 
 struct MobInfo {
     const char* name;      // registry name ("pig")
@@ -71,11 +78,11 @@ bool hurtMob(Mob& m, float damage, double fromX, double fromZ, JavaRandom& r);
 void spawnChunkMobs(const World& w, int cx, int cz, JavaRandom& r, std::vector<Mob>& out);
 // Natural spawning near the player (WorldEntitySpawner.spawnEntitiesInChunk): water creatures in oceans and
 // rivers, bats in dark caves; caps of 15 water creatures and 15 bats, like the vanilla mob categories.
-void spawnNaturalMobs(const World& w, int pcx, int pcz, JavaRandom& r, std::vector<Mob>& mobs);
+void spawnNaturalMobs(const World& w, int pcx, int pcz, JavaRandom& r, std::vector<Mob>& mobs, int waterCount = -1, int batCount = -1);
 bool isWaterMob(MobType t);
 bool isMonster(MobType t);
 // WorldEntitySpawner for monsters: dark places (night sky or caves) at least 24 blocks away; cap 70
-void spawnMonsters(const World& w, int pcx, int pcz, double px, double pz, JavaRandom& r, std::vector<Mob>& mobs);
+void spawnMonsters(const World& w, int pcx, int pcz, double px, double pz, JavaRandom& r, std::vector<Mob>& mobs, int monsterCount = -1);
 // SwordItem / ToolItem attack damage (hand 1)
 float attackDamage(ItemId held);
 

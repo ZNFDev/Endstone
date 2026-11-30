@@ -191,6 +191,7 @@ public:
     float rotationYaw = 0, rotationPitch = 0, prevRotationYaw = 0, prevRotationPitch = 0;
     bool onGround = false, collidedHorizontally = false, collidedVertically = false, collided = false, velocityChanged = false;
     bool removed = false, noClip = false, preventEntitySpawning = false, forceSpawn = false, glowing = false;
+    bool killedByPlayer = false;  // killed_by_player loot condition
     float fallDistance = 0, prevDistanceWalkedModified = 0, distanceWalkedModified = 0, distanceWalkedOnStepModified = 0;
     float stepHeight = 0, entityCollisionReduction = 0;
     bool sneaking = false, swimming = false, sprinting = false;

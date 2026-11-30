@@ -80,6 +80,7 @@ int main(int argc, char** argv) {
         else if (a == "--test-gear") cfg.testGear = true;
         else if (a == "--test-void") cfg.testVoid = true;
         else if (a == "--test-death") cfg.testDeath = true;
+        else if (a == "--test-particles") cfg.testParticles = true;
         else if (a == "--hold") cfg.holdItem = next();
         else if (a == "--test-boom") cfg.testBoom = true;
         else if (a == "--menu") cfg.menu = next();

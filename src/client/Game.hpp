@@ -71,6 +71,7 @@ struct GameConfig {
     bool testGear = false;        // dev: worn-out tools, full diamond armour and food for survival QA
     bool testVoid = false;        // dev: drop the player into the void to QA void damage / respawn
     bool testDeath = false;       // dev: kill the player to QA the death screen and cause
+    bool testParticles = false;   // dev: particle burst in front of the player
     std::string holdItem;         // dev: put this item in the selected hotbar slot (hand rendering screenshots)
 };
 

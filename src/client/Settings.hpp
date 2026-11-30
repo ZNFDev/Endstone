@@ -21,6 +21,7 @@ struct Settings {
     bool vsync = true, viewBobbing = true, clouds = true, fullscreen = false, fancyGraphics = true, smoothLighting = true;
     bool autoJump = false;
     float sensitivity = 0.5f;
+    float soundVolume = 0.5f;
     bool invertMouse = false;
     int thirdPerson = 0;     // 0 first person, 1 back, 2 front (F5)
     std::vector<KeyBind> keys;
