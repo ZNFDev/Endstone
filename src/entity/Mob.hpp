@@ -20,7 +20,7 @@ enum class MobType : uint8_t {
     WitherSkeleton, Slime, Enderman, Witch, Drowned, Vindicator, Pillager, Evoker, Vex, Illusioner,
     // phase 3: the rest of the overworld
     Wolf, Ocelot, Horse, Donkey, Mule, Llama, Panda, PolarBear, Dolphin, Turtle, Pufferfish, TropicalFish,
-    CaveSpider, ZombieVillager, Silverfish, Endermite, Guardian, Phantom, Ravager, MagmaCube, Villager,
+    CaveSpider, ZombieVillager, Silverfish, Endermite, Guardian, Phantom, Ravager, MagmaCube, Villager, IronGolem,
     MobTypeCount
 };
 

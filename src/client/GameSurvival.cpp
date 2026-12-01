@@ -15,6 +15,7 @@
 #include "client/Sound.hpp"
 #include "client/Particles.hpp"
 #include "entity/LivingEntity.hpp"
+#include "entity/passive/VillagerEntity.hpp"
 #include "core/MathHelper.hpp"
 #include "world/Crafting.hpp"
 #include "world/BlockBehaviour.hpp"
@@ -382,9 +383,17 @@ void Game::closeContainer() {
 // The result slot (45) can only be taken from, and crafting consumes one of each grid ingredient.
 bool Game::openTrade(size_t entityIndex) {
     if (entityIndex >= entities_.size()) return false;
-    static const char* kProfessions[] = {"farmer", "librarian", "blacksmith", "priest", "butcher"};
-    tradeOffers_ = tradesFor(kProfessions[entityIndex % 5]);
+    entity::VillagerEntity* villager = dynamic_cast<entity::VillagerEntity*>(entities_[entityIndex].get());
+    if (villager) {
+        tradeOffers_ = villager->offers();
+        containerTitle_ = villager->profession();
+    } else {
+        static const char* kProfessions[] = {"farmer", "librarian", "blacksmith", "priest", "butcher"};
+        tradeOffers_ = tradesFor(kProfessions[entityIndex % 5]);
+        containerTitle_ = "Villager";
+    }
     tradeTarget_ = static_cast<int>(entityIndex);
+    tradeSelected_ = 0;
     screen_ = 5;
     inventoryOpen_ = true;
     captureMouse(false);
@@ -400,12 +409,19 @@ void Game::clickSlot(int slot, bool right, bool shift) {
         if (tradeSelected_ < 0 || tradeSelected_ >= static_cast<int>(tradeOffers_.size())) return;
         TradeOffer& o = tradeOffers_[static_cast<size_t>(tradeSelected_)];
         if (o.uses >= o.maxUses) return;
+        entity::VillagerEntity* villager = tradeTarget_ >= 0 && tradeTarget_ < static_cast<int>(entities_.size())
+                                         ? dynamic_cast<entity::VillagerEntity*>(entities_[static_cast<size_t>(tradeTarget_)].get()) : nullptr;
+        const int price = villager ? villager->priceFor(o, 0) : o.input.count;
         const ItemStack& held = cursor_;
-        if (held.id != o.input.id || held.count < o.input.count) return;
-        cursor_.count -= o.input.count;
+        if (held.id != o.input.id || held.count < price) return;
+        cursor_.count -= price;
         if (cursor_.count <= 0) cursor_ = {};
         if (!giveItem(o.output)) throwItem(o.output);
         ++o.uses;
+        if (villager) {
+            if (static_cast<size_t>(tradeSelected_) < villager->offers().size()) villager->offers()[static_cast<size_t>(tradeSelected_)].uses = o.uses;
+            villager->addGossip(0, 1);  // a completed trade improves reputation
+        }
         return;
     }
     // Offhand slot (53) accepts any item.

@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include "entity/MobEntity.hpp"
 #include "entity/GenericMobEntity.hpp"
+#include "entity/passive/VillagerEntity.hpp"
 #include "entity/monster/ZombieEntity.hpp"
 #include "entity/monster/AbstractSkeletonEntity.hpp"
 #include "entity/monster/CreeperEntity.hpp"
@@ -58,6 +59,7 @@
 #include "world/Crafting.hpp"
 #include "entity/Mob.hpp"
 #include "entity/GenericMobEntity.hpp"
+#include "entity/passive/VillagerEntity.hpp"
 #include <vector>
 #include "world/Item.hpp"
 #include <fstream>
@@ -1429,7 +1431,7 @@ int main() {
 
     // --- phase 3: the rest of the overworld mob registry ---
     {
-        CHECK(static_cast<int>(entity::MobType::MobTypeCount) == 47, "mob registry has 47 types (26 original + 21 new)");
+        CHECK(static_cast<int>(entity::MobType::MobTypeCount) == 48, "mob registry has 48 types (26 original + 22 new)");
         CHECK(std::string(entity::mobInfo(entity::MobType::Wolf).name) == "wolf" &&
               std::string(entity::mobInfo(entity::MobType::MagmaCube).name) == "magma_cube",
               "new mob info names are registered");
@@ -1472,6 +1474,28 @@ int main() {
         w.setBlock(12, y, 8, blockState("lever", {{"powered", "false"}}));
         redstone::tick(w);
         CHECK(propertyOf(w.getBlock(14, y, 8), "lit") == "false", "a lamp does not keep its feeding wire powered");
+    }
+
+    // --- phase 5: villagers ---
+    {
+        World w(12345);
+        w.updateLoading(0, 0, 0, 1000.0);
+        const int y = w.surfaceHeight(8, 8) - 1;
+        w.setBlock(8, y, 8, findBlock("composter"));
+        auto villager = entity::spawn<entity::VillagerEntity>(&w);
+        villager->setLocationAndAngles(8, y + 1, 8, 0.0f, 0.0f);
+        villager->ticksExisted = 80;
+        villager->livingTick();
+        CHECK(villager->profession() == "farmer" && villager->hasWorkstation(),
+              "a villager adopts the profession of a nearby workstation");
+        CHECK(!villager->offers().empty() && villager->offers()[0].input.id == findItem("wheat"),
+              "a farmer gets wheat-for-emerald trades");
+        villager->offers()[0].uses = 5;
+        villager->restock();
+        CHECK(villager->offers()[0].uses == 0, "a villager with a workstation restocks its trades");
+        villager->addGossip(0, -60);
+        CHECK(villager->priceFor(villager->offers()[0], 0) == villager->offers()[0].input.count * 2,
+              "bad reputation raises trade prices");
     }
 
     // --- phase 5: complete farming and animal taming ---

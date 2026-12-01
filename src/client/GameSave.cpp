@@ -10,6 +10,7 @@
 
 #include "core/SaveStream.hpp"
 #include "entity/LivingEntity.hpp"
+#include "entity/passive/VillagerEntity.hpp"
 
 namespace mc::client {
 
@@ -19,7 +20,7 @@ using saveio::Reader;
 using saveio::Writer;
 
 constexpr char kMagic[8] = {'M', 'C', 'P', 'P', 'W', 'L', 'D', '1'};
-constexpr uint32_t kVersion = 4;
+constexpr uint32_t kVersion = 5;
 
 void writeItem(Writer& w, const ItemStack& s) { w.u16(s.id); w.i32(s.count); w.i32(s.damage); }
 ItemStack readItem(Reader& r) { return {static_cast<ItemId>(r.u16()), r.i32(), r.i32()}; }
@@ -86,6 +87,12 @@ void writeEntity(Writer& w, const entity::Entity& e) {
         health = le->getHealth(); hurt = le->hurtTime; death = le->deathTime;
     }
     w.f32(health); w.i32(hurt); w.i32(death);
+    if (const auto* v = dynamic_cast<const entity::VillagerEntity*>(&e)) {
+        w.str(v->profession()); w.i32(v->level());
+        w.u32(static_cast<uint32_t>(v->offers().size()));
+        for (const TradeOffer& o : v->offers()) w.i32(o.uses);
+        w.u32(0);  // gossip entries (player ids are session-local; reputation is rebuilt from trades)
+    } else w.u32(0xffffffffu);
 }
 
 std::string sanitize(const std::string& name) {
@@ -284,6 +291,21 @@ bool Game::loadWorld(const std::string& path) {
             le->rotationYawHead = hy; le->renderYawOffset = ofs;
             le->prevRotationYawHead = hy; le->prevRenderYawOffset = ofs;
             le->setHealth(health); le->hurtTime = hurt; le->deathTime = death;
+        }
+        if (version >= 5) {
+            const uint32_t marker = r.u32();
+            if (marker != 0xffffffffu) {
+                if (auto* v = dynamic_cast<entity::VillagerEntity*>(&e)) {
+                    const std::string prof = r.str();
+                    const int lvl = r.i32();
+                    const uint32_t nOffers = r.u32();
+                    v->setProfession(prof);
+                    for (uint32_t j = 0; j < nOffers && j < v->offers().size(); ++j) v->offers()[j].uses = r.i32();
+                    const uint32_t nGossip = r.u32();
+                    for (uint32_t j = 0; j < nGossip; ++j) { r.i32(); r.i32(); }
+                    (void)lvl;
+                } else { r.str(); r.i32(); const uint32_t n = r.u32(); for (uint32_t j = 0; j < n; ++j) r.i32(); const uint32_t g = r.u32(); for (uint32_t j = 0; j < g; ++j) { r.i32(); r.i32(); } }
+            }
         }
     }
     drops_.clear();

@@ -26,6 +26,8 @@
 #include "entity/passive/PigEntity.hpp"
 #include "entity/passive/SheepEntity.hpp"
 #include "entity/passive/SquidEntity.hpp"
+#include "entity/passive/VillagerEntity.hpp"
+#include "entity/passive/IronGolemEntity.hpp"
 #include "entity/passive/fish/AbstractFishEntity.hpp"
 #include "entity/passive/fish/CodEntity.hpp"
 #include "entity/passive/fish/SalmonEntity.hpp"
@@ -93,6 +95,8 @@ bool Game::spawnAnimal(const entity::Mob& m) {
             break;
         }
         case MobType::Squid: e = entity::spawn<entity::SquidEntity>(world_.get()); break;
+        case MobType::Villager: e = entity::spawn<entity::VillagerEntity>(world_.get()); break;
+        case MobType::IronGolem: e = entity::spawn<entity::IronGolemEntity>(world_.get()); break;
         case MobType::Cod: e = entity::spawn<entity::CodEntity>(world_.get()); break;
         case MobType::Salmon: e = entity::spawn<entity::SalmonEntity>(world_.get()); break;
         case MobType::Pig: e = entity::spawn<entity::PigEntity>(world_.get()); break;
@@ -127,8 +131,10 @@ void Game::convertMobs(size_t from) {
 
 bool Game::interactEntity() {
     if (targetEntity_ < 0 || targetEntity_ >= static_cast<int>(entities_.size())) return false;
-    if (const auto* gm = dynamic_cast<const entity::GenericMobEntity*>(entities_[static_cast<size_t>(targetEntity_)].get()))
-        if (gm->mobType() == entity::MobType::Villager) return openTrade(static_cast<size_t>(targetEntity_));
+    if (dynamic_cast<entity::VillagerEntity*>(entities_[static_cast<size_t>(targetEntity_)].get()) ||
+        (dynamic_cast<const entity::GenericMobEntity*>(entities_[static_cast<size_t>(targetEntity_)].get()) &&
+         static_cast<const entity::GenericMobEntity*>(entities_[static_cast<size_t>(targetEntity_)].get())->mobType() == entity::MobType::Villager))
+        return openTrade(static_cast<size_t>(targetEntity_));
     entity::InteractContext ctx;
     ctx.held = &inv_[selected_];
     ctx.creative = creative_;

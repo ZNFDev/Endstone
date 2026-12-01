@@ -245,6 +245,7 @@ const MobInfo& mobInfo(MobType t) {
         {"ravager", 1.95f, 2.2f, 100, 0.3f, 16.0f},
         {"magma_cube", 0.7f, 0.7f, 4, 0.3f, 16.0f},
         {"villager", 0.6f, 1.95f, 20, 0.3f, 16.0f},
+        {"iron_golem", 1.4f, 2.7f, 100, 0.25f, 16.0f},
     };
     return kInfo[static_cast<int>(t)];
 }

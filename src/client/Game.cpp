@@ -27,6 +27,7 @@
 #include "world/Redstone.hpp"
 #include "world/Farming.hpp"
 #include "world/TileEntities.hpp"
+#include "entity/passive/VillagerEntity.hpp"
 
 namespace mc::client {
 
@@ -78,6 +79,7 @@ bool Game::mobTypeByName(const std::string& n, entity::MobType& out) {
         {"zombie_villager", entity::MobType::ZombieVillager}, {"silverfish", entity::MobType::Silverfish},
         {"endermite", entity::MobType::Endermite}, {"guardian", entity::MobType::Guardian}, {"phantom", entity::MobType::Phantom},
         {"ravager", entity::MobType::Ravager}, {"magma_cube", entity::MobType::MagmaCube}, {"villager", entity::MobType::Villager},
+        {"iron_golem", entity::MobType::IronGolem},
     };
     for (const auto& [name, type] : kNames)
         if (n == name) { out = type; return true; }
@@ -967,6 +969,7 @@ void Game::playLoop() {
             view.bodyYaw = player_.yaw + 180.0f;
             if (spawnAnimal(view)) {
                 targetEntity_ = static_cast<int>(entities_.size()) - 1;
+                if (auto* v = dynamic_cast<entity::VillagerEntity*>(entities_.back().get())) v->setProfession("farmer");
                 openTrade(static_cast<size_t>(targetEntity_));
             }
         }
