@@ -135,6 +135,12 @@ protected:
             goalSelector.addGoal(5, std::make_unique<RandomWalkingGoal>(*this, 1.0));
             goalSelector.addGoal(6, std::make_unique<LookAtGoal>(*this, [](const Entity& e) { return e.isPlayerEntity(); }, true, 8.0f));
             goalSelector.addGoal(7, std::make_unique<LookRandomlyGoal>(*this));
+            if (mobType_ == MobType::Wolf)
+                targetSelector.addGoal(2, std::make_unique<ai::NearestAttackableTargetGoal>(
+                    *this, [](const Entity& e) { const std::string n = e.getType().name; return n == "sheep" || n == "rabbit"; }, true, 16, true));
+            else if (mobType_ == MobType::Ocelot)
+                targetSelector.addGoal(2, std::make_unique<ai::NearestAttackableTargetGoal>(
+                    *this, [](const Entity& e) { return std::string(e.getType().name) == "chicken"; }, true, 16, true));
         }
         (void)info;
     }

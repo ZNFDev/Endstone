@@ -804,14 +804,14 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
         }
         case MobType::IronGolem: {
             texture = "iron_golem";
-            texH = 128.0f;
+            texW = texH = 128.0f;
             const float la = std::cos(swing * 0.6662f) * 1.4f * swingAmt, ra = std::cos(swing * 0.6662f + kPi) * 1.4f * swingAmt;
-            parts.push_back({{{-8, -8, -8, 16, 16, 16, 0, 0}}, {0, 26, 0}, {headPitch, headYaw, 0}, {}});
+            parts.push_back({{{-4, -8, -4, 8, 10, 8, 0, 0}}, {0, 26, 0}, {headPitch, headYaw, 0}, {}});
             parts.push_back({{{-9, 0, -6, 18, 12, 11, 0, 40}}, {0, 22, 0}, {0, 0, 0}, {}});
-            parts.push_back({{{-4, -6, -4, 8, 16, 8, 60, 0}}, {-12, 26, 0}, {la, 0, 0}, {}});
-            parts.push_back({{{-4, -6, -4, 8, 16, 8, 60, 0, 0, true}}, {12, 26, 0}, {ra, 0, 0}, {}});
-            parts.push_back({{{-4, -12, -3, 8, 16, 6, 37, 0}}, {-6, 12, 0}, {ra, 0, 0}, {}});
-            parts.push_back({{{-4, -12, -3, 8, 16, 6, 37, 0, 0, true}}, {6, 12, 0}, {la, 0, 0}, {}});
+            parts.push_back({{{-3, 0, -3, 6, 12, 6, 60, 0}}, {-11, 24, 0}, {la, 0, 0}, {}});
+            parts.push_back({{{-3, 0, -3, 6, 12, 6, 60, 0, 0, true}}, {11, 24, 0}, {ra, 0, 0}, {}});
+            parts.push_back({{{-4, 0, -3, 8, 12, 6, 37, 0}}, {-6, 12, 0}, {ra, 0, 0}, {}});
+            parts.push_back({{{-4, 0, -3, 8, 12, 6, 37, 0, 0, true}}, {6, 12, 0}, {la, 0, 0}, {}});
             break;
         }
         case MobType::Villager: {

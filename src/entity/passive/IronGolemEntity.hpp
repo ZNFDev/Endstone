@@ -45,7 +45,7 @@ protected:
         CreatureEntity::registerAttributes();
         getAttribute(attr::MAX_HEALTH)->setBaseValue(100.0);
         getAttribute(attr::MOVEMENT_SPEED)->setBaseValue(0.25);
-        getAttribute(attr::ATTACK_DAMAGE)->setBaseValue(7.0);
+        attributes_.registerAttribute(attr::ATTACK_DAMAGE).setBaseValue(7.0);
         getAttribute(attr::FOLLOW_RANGE)->setBaseValue(16.0);
         getAttribute(attr::KNOCKBACK_RESISTANCE)->setBaseValue(1.0);
     }

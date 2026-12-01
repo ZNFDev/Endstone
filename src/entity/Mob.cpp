@@ -484,6 +484,8 @@ void tickMob(Mob& m, World& w, JavaRandom& r, double px, double py, double pz, M
 }
 
 void spawnChunkMobs(const World& w, int cx, int cz, JavaRandom& r, std::vector<Mob>& out) {
+    // AnimalEntity.canSpawn: passive creatures need skylight >= 9, so none spawn at night.
+    if (w.skyDarken() >= 8) return;
     // Biome creature lists: sheep 12, pig 10, chicken 10, cow 8 (groups of 4); spawning chance 0.1
     const std::string biome = biomeInfo(w.getBiome(cx * 16 + 8, cz * 16 + 8)).name;
     const bool mushroom = biome.rfind("mushroom", 0) == 0;
