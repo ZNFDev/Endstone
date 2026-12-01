@@ -34,5 +34,7 @@ struct Container {
 int containerSize(const std::string& block);
 // AbstractFurnaceTileEntity.tick. Returns true while burning (the block's "lit").
 bool furnaceTick(Container& c, const std::string& block);
+// BrewingStandTileEntity.tick: 3 bottles (slots 0..2), ingredient (3), fuel (4). Returns true while brewing.
+bool brewingTick(Container& c);
 
 }  // namespace mc

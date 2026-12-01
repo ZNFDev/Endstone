@@ -16,6 +16,9 @@
 #include "client/Particles.hpp"
 #include "entity/LivingEntity.hpp"
 #include "entity/passive/VillagerEntity.hpp"
+#include "world/Enchantments.hpp"
+#include "world/PotionTypes.hpp"
+#include "entity/projectile/PotionEntity.hpp"
 #include "core/MathHelper.hpp"
 #include "world/Crafting.hpp"
 #include "world/BlockBehaviour.hpp"
@@ -35,12 +38,13 @@ bool Game::giveItem(ItemStack s) {
     for (int pass = 0; pass < 2 && s.count > 0; ++pass)  // fill matching stacks, then empty slots (hotbar first)
         for (ItemStack& slot : inv_) {
             if (s.count <= 0) break;
-            if (pass == 0 && slot.id == s.id && slot.damage == s.damage && slot.count < max) {
+            if (pass == 0 && slot.id == s.id && slot.damage == s.damage && slot.enchants == s.enchants && slot.count < max) {
                 const int n = std::min(max - slot.count, s.count);
                 slot.count += n;
                 s.count -= n;
             } else if (pass == 1 && slot.empty()) {
                 slot = {s.id, std::min(max, s.count), s.damage};
+                slot.enchants = s.enchants;
                 s.count -= slot.count;
             }
         }
@@ -68,6 +72,14 @@ void Game::dropBlockLoot(BlockId state, BlockPos p, ItemId tool) {
 void Game::throwItem(ItemStack s) {
     const double yaw = player_.yaw * math::kPi / 180.0, pitch = player_.pitch * math::kPi / 180.0;
     const double vx = -std::sin(yaw) * std::cos(pitch) * 0.3, vz = std::cos(yaw) * std::cos(pitch) * 0.3, vy = -std::sin(pitch) * 0.3 + 0.1;
+    const std::string n = itemInfo(s.id).name;
+    if ((n == "splash_potion" || n == "lingering_potion") && playerProxy_) {
+        auto potion = std::make_unique<entity::PotionEntity>(world_.get(), *playerProxy_);
+        potion->setPotion(potiontypes::potionFor(s.damage));
+        potion->shoot(vx * 3.0, vy * 3.0, vz * 3.0, 1.0f, 1.0f);
+        entities_.push_back(std::move(potion));
+        return;
+    }
     spawnDrop(s, player_.x, player_.y + player_.eyeHeight() - 0.3, player_.z, vx, vy, vz);
     drops_.back().pickupDelay = 40;
 }
@@ -129,6 +141,11 @@ void Game::hurt(float amount, const util::DamageSource* src, bool exhaustion) {
             toughness += armorToughness(a.id);
         }
         amount = entity::LivingEntity::damageAfterAbsorb(amount, static_cast<float>(armor), toughness);
+        const std::string dtype = src && src->isFireDamage() ? "fire" : src && src->isExplosion() ? "explosion"
+                                : src && src->isProjectile() ? "projectile" : "other";
+        const std::vector<ItemStack> armorVec(armor_.begin(), armor_.end());
+        const int prot = enchant::protectionLevel(armorVec, dtype);
+        if (prot > 0) amount *= std::max(0.0f, 1.0f - 0.04f * static_cast<float>(prot));
         // LivingEntity.damageArmor: each piece absorbs a quarter of the hit
         const int wear = std::max(1, static_cast<int>(std::ceil(amount / 4.0f)));
         for (ItemStack& a : armor_) if (!a.empty()) damageItem(a, wear);
@@ -270,7 +287,7 @@ void Game::survivalTick(bool wasOnGround, double prevY) {
         } else {
             const BlockId s = world_->getBlock(breakPos_.x, breakPos_.y, breakPos_.z);
             const ItemId tool = inv_[selected_].id;
-            breakAmount_ += breakProgress(s, tool, player_.onGround, eyesInWater);
+            breakAmount_ += breakProgress(s, inv_[selected_], player_.onGround, eyesInWater);
             if (breakAmount_ >= 1.0f) {
                 if (canHarvest(tool, s)) dropBlockLoot(s, breakPos_, tool);
                 dropContainer(breakPos_);
@@ -289,7 +306,18 @@ void Game::survivalTick(bool wasOnGround, double prevY) {
     const ItemInfo& hi = itemInfo(held.id);
     const std::string hn = hi.name;
     const bool edible = hi.hunger > 0 && (food_.food < 20 || hn == "golden_apple" || hn == "enchanted_golden_apple" || hn == "chorus_fruit");
-    if (edible && mouseCaptured_ && !inventoryOpen_ && settings_.down("key.use")) {
+    const bool drinkablePotion = hn == "potion" && potiontypes::drinkable(held.damage);
+    if (drinkablePotion && mouseCaptured_ && !inventoryOpen_ && settings_.down("key.use")) {
+        if (++useTicks_ >= 32) {
+            const potion::Potion& p = potiontypes::potionFor(held.damage);
+            for (const potion::EffectInstance& e : p.effects) addEffect(e.getPotion(), e.getDuration(), e.getAmplifier());
+            sound::play("drink", 0.7f, 1.0f);
+            ItemStack& slot = inv_[selected_];
+            if (--slot.count <= 0) slot = {};
+            giveItem({findItem("glass_bottle"), 1});
+            useTicks_ = 0;
+        }
+    } else if (edible && mouseCaptured_ && !inventoryOpen_ && settings_.down("key.use")) {
         if (++useTicks_ >= (hn == "dried_kelp" ? 16 : 32)) {
             food_.add(hi.hunger, hi.saturation);
             sound::play("eat", 0.7f, 0.9f + static_cast<float>(std::rand() % 10) / 50.0f);
@@ -350,6 +378,18 @@ bool Game::openContainer(BlockPos pos) {
     } else if (n == "dispenser" || n == "dropper") {
         screen = 7;
         title = n == "dispenser" ? "Dispenser" : "Dropper";
+    } else if (n == "enchanting_table") {
+        screen = 8;
+        title = "Enchantment";
+    } else if (n == "anvil" || n == "chipped_anvil" || n == "damaged_anvil") {
+        screen = 9;
+        title = "Anvil";
+    } else if (n == "grindstone") {
+        screen = 10;
+        title = "Grindstone";
+    } else if (n == "brewing_stand") {
+        screen = 11;
+        title = "Brewing Stand";
     }
     if (screen < 0) return false;
     screen_ = screen;
@@ -359,6 +399,7 @@ bool Game::openContainer(BlockPos pos) {
     containerTitle_ = title;
     inventoryOpen_ = true;
     captureMouse(false);
+    if (screen == 8) refreshEnchantOffers();
     return true;
 }
 
@@ -400,6 +441,26 @@ bool Game::openTrade(size_t entityIndex) {
     return true;
 }
 
+void Game::refreshEnchantOffers() {
+    enchantOffers_.clear();
+    enchantCosts_.clear();
+    Container* c = world_ ? world_->findContainer(containerPos_) : nullptr;
+    if (!c || c->items.size() < 2 || c->items[0].empty()) return;
+    int books = 0;
+    for (int dz = -2; dz <= 2; ++dz)
+        for (int dx = -2; dx <= 2; ++dx)
+            if (std::abs(dx) == 2 || std::abs(dz) == 2)
+                if (stateDesc(world_->getBlock(containerPos_.x + dx, containerPos_.y, containerPos_.z + dz)).name == "bookshelf") ++books;
+    const int power = std::min(15, books) + 1;
+    for (int i = 0; i < 3; ++i) {
+        ItemStack offer = c->items[0];
+        const int seed = static_cast<int>(world_->gameTime() * 31 + i * 7919 + containerPos_.x * 17 + containerPos_.z * 31);
+        if (enchant::generate(offer, seed, power) == 0) continue;
+        enchantOffers_.push_back(offer);
+        enchantCosts_.push_back(1 + i * std::max(1, power / 3));
+    }
+}
+
 void Game::clickSlot(int slot, bool right, bool shift) {
     if (screen_ == 5 && slot >= 60 && slot <= 64) {  // select a trade offer
         if (slot - 60 < static_cast<int>(tradeOffers_.size())) tradeSelected_ = slot - 60;
@@ -422,6 +483,59 @@ void Game::clickSlot(int slot, bool right, bool shift) {
             if (static_cast<size_t>(tradeSelected_) < villager->offers().size()) villager->offers()[static_cast<size_t>(tradeSelected_)].uses = o.uses;
             villager->addGossip(0, 1);  // a completed trade improves reputation
         }
+        return;
+    }
+    if (screen_ == 8 && slot >= 60 && slot <= 62) {  // enchanting table: buy an offer
+        const size_t k = static_cast<size_t>(slot - 60);
+        if (k >= enchantOffers_.size() || k >= enchantCosts_.size()) return;
+        Container* c = world_ ? world_->findContainer(containerPos_) : nullptr;
+        if (!c || c->items.size() < 2 || c->items[1].id != findItem("lapis_lazuli") || c->items[1].count < enchantCosts_[k]) return;
+        if (xpLevel_ < enchantCosts_[k]) return;
+        c->items[0].enchants = enchantOffers_[k].enchants;
+        c->items[1].count -= enchantCosts_[k];
+        if (c->items[1].count <= 0) c->items[1] = {};
+        xpLevel_ -= enchantCosts_[k];
+        refreshEnchantOffers();
+        return;
+    }
+    if (screen_ == 9 && slot == 48) {  // anvil: combine / repair two items
+        Container* c = world_ ? world_->findContainer(containerPos_) : nullptr;
+        if (!c || c->items.size() < 3 || c->items[0].empty()) return;
+        ItemStack result = c->items[0];
+        const ItemStack& second = c->items[1];
+        if (!second.empty()) {
+            for (const auto& [id, lvl] : second.enchants) {
+                int found = -1;
+                for (size_t i = 0; i < result.enchants.size(); ++i) if (result.enchants[i].first == id) found = static_cast<int>(i);
+                if (found < 0) result.enchants.push_back({id, lvl});
+                else result.enchants[static_cast<size_t>(found)].second =
+                    std::min(enchant::byId(id) ? enchant::byId(id)->maxLevel : lvl, result.enchants[static_cast<size_t>(found)].second == lvl ? lvl + 1 : std::max(lvl, result.enchants[static_cast<size_t>(found)].second));
+            }
+            if (second.id == result.id) {
+                const int max = itemInfo(result.id).maxDamage;
+                result.damage = std::max(0, result.damage - (max - second.damage));
+            }
+        }
+        const int cost = 1 + static_cast<int>(result.enchants.size());
+        if (xpLevel_ < cost) return;
+        if (!cursor_.empty() && (cursor_.id != result.id || cursor_.count + 1 > itemInfo(result.id).maxStack)) return;
+        if (cursor_.empty()) cursor_ = {result.id, 1, result.damage};
+        else ++cursor_.count;
+        cursor_.enchants = result.enchants;
+        c->items[0] = c->items[1] = {};
+        xpLevel_ -= cost;
+        return;
+    }
+    if (screen_ == 10 && slot == 48) {  // grindstone: strip enchantments
+        Container* c = world_ ? world_->findContainer(containerPos_) : nullptr;
+        if (!c || c->items.size() < 3) return;
+        ItemStack result = c->items[0].empty() ? c->items[1] : c->items[0];
+        if (result.empty()) return;
+        result.enchants.clear();
+        if (!cursor_.empty() && (cursor_.id != result.id || cursor_.count + 1 > itemInfo(result.id).maxStack)) return;
+        if (cursor_.empty()) cursor_ = {result.id, 1, result.damage};
+        else ++cursor_.count;
+        c->items[0] = c->items[1] = {};
         return;
     }
     // Offhand slot (53) accepts any item.
@@ -471,6 +585,7 @@ void Game::clickSlot(int slot, bool right, bool shift) {
         if (out.empty()) return;
         if (!cursor_.empty() && (cursor_.id != out.id || cursor_.count + out.count > itemInfo(out.id).maxStack)) return;
         cursor_ = {out.id, (cursor_.empty() ? 0 : cursor_.count) + out.count, cursor_.damage};
+        cursor_.enchants = out.enchants;
         for (int i = 0; i < craftSize_ * craftSize_; ++i) {
             ItemStack& g = grid_[i];
             if (g.empty()) continue;
@@ -488,6 +603,7 @@ void Game::clickSlot(int slot, bool right, bool shift) {
         ItemStack& o = (*items)[2];
         if (o.empty() || (!cursor_.empty() && (cursor_.id != o.id || cursor_.count + o.count > itemInfo(o.id).maxStack))) return;
         cursor_ = {o.id, (cursor_.empty() ? 0 : cursor_.count) + o.count, cursor_.damage};
+        cursor_.enchants = o.enchants;
         o = {};
         return;
     }
@@ -497,15 +613,18 @@ void Game::clickSlot(int slot, bool right, bool shift) {
         if (s.empty()) return;
         const int take = right ? (s.count + 1) / 2 : s.count;
         cursor_ = {s.id, take, s.damage};
+        cursor_.enchants = s.enchants;
         if ((s.count -= take) <= 0) s = {};
     } else if (s.empty() || (s.id == cursor_.id && s.damage == cursor_.damage)) {
         const int n = std::min(right ? 1 : cursor_.count, max - (s.empty() ? 0 : s.count));
         if (n <= 0) { if (!right) std::swap(s, cursor_); return; }
         s = {cursor_.id, (s.empty() ? 0 : s.count) + n, cursor_.damage};
+        s.enchants = cursor_.enchants;
         if ((cursor_.count -= n) <= 0) cursor_ = {};
     } else {
         std::swap(s, cursor_);
     }
+    if (screen_ == 8) refreshEnchantOffers();
 }
 
 void Game::drawDrops(float alpha) {

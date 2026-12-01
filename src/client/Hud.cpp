@@ -75,7 +75,13 @@ Rectangle survivalSlot(const HudData& d, const Rectangle& p, int s, int i) {
         y = (craft == 3 ? 17 : 18) + r * 18;
     } else if (i == 45) { x = craft == 3 ? 124 : 154; y = craft == 3 ? 35 : 28; }
     else if (d.screen == 2) { const int k = i - 46; x = k == 2 ? 116 : 56; y = k == 0 ? 17 : k == 1 ? 53 : 35; }
+    else if (d.screen == 8) { x = 8; y = (i - 46) == 0 ? 18 : 38; }  // enchanting table: item + lapis
+    else if (d.screen == 9) { const int k = i - 46; x = k == 2 ? 144 : 12; y = k == 2 ? 45 : k == 0 ? 30 : 60; }
+    else if (d.screen == 10) { const int k = i - 46; x = k == 0 ? 27 : k == 1 ? 76 : 134; y = 42; }
+    else if (d.screen == 11) { const int k = i - 46; x = k < 3 ? 56 : k == 3 ? 56 : 17; y = k < 3 ? 12 + k * 18 : k == 3 ? 66 : 42; }
     else { const int k = i - 46; x = 8 + k % 9 * 18; y = 18 + k / 9 * 18; }
+    if (d.screen == 8 && i >= 60 && i <= 62)
+        return {p.x + (80.0f + (i - 60) * 30.0f) * s, p.y + 40.0f * s, 20.0f * s, 20.0f * s};
     if (i >= 60 && i <= 65) {
         const int k = i - 60;
         if (k < 5) return {p.x + 8.0f * s, p.y + (16.0f + k * 20.0f) * s, 90.0f * s, 20.0f * s};  // offer row
@@ -90,6 +96,7 @@ Rectangle survivalSlot(const HudData& d, const Rectangle& p, int s, int i) {
 
 bool slotUsed(const HudData& d, int i) {
     if (i < 36) return true;
+    if (d.screen == 8 && i >= 60 && i <= 62) return i - 60 < static_cast<int>(d.enchantOffers.size());
     if (i >= 60 && i <= 65) return d.trades && (i - 60 < static_cast<int>(d.trades->size()) || i == 65);
     if (i >= 49 && i <= 52) return d.screen == 0 && d.armor != nullptr;
     if (i == 53) return d.screen == 0 && d.offhand != nullptr;
@@ -328,7 +335,9 @@ void draw(const HudData& d, Vector2 mouse) {
         } else {
             const std::string tex = d.screen == 0 ? "inventory" : d.screen == 1 ? "crafting_table"
                                   : d.screen == 2 ? d.furnaceGui : d.screen == 6 ? "hopper"
-                                  : d.screen == 7 ? "dispenser" : "shulker_box";
+                                  : d.screen == 7 ? "dispenser" : d.screen == 8 ? "enchanting_table"
+                                  : d.screen == 9 ? "anvil" : d.screen == 10 ? "grindstone"
+                                  : d.screen == 11 ? "brewing_stand" : "shulker_box";
             blit(gui(tex), 0, 0, 176, 166, 0, 0);
         }
         const int ys = panelHeight(d);
@@ -393,6 +402,15 @@ void draw(const HudData& d, Vector2 mouse) {
                 drawIcon(d, o.output.id, p.x + 221 * s, p.y + 38 * s, 16.0f * s);
                 drawCount(o.output.count, p.x + 221 * s, p.y + 38 * s, s);
                 if (hover == 65) DrawRectangleRec({p.x + 220 * s, p.y + 37 * s, 18.0f * s, 18.0f * s}, {255, 255, 255, 110});
+            }
+        }
+        if (d.screen == 8) {  // EnchantmentScreen: three clickable offers with level costs
+            for (size_t k = 0; k < d.enchantOffers.size() && k < 3; ++k) {
+                const Rectangle r = survivalSlot(d, p, s, 60 + static_cast<int>(k));
+                if (hover == 60 + static_cast<int>(k)) DrawRectangleRec(r, {255, 255, 255, 110});
+                drawIcon(d, d.enchantOffers[k].id, r.x + 2 * s, r.y + 2 * s, 16.0f * s);
+                if (k < d.enchantCosts.size())
+                    font::draw(std::to_string(d.enchantCosts[k]), static_cast<int>(r.x + 2 * s), static_cast<int>(r.y + 20 * s), s, {64, 64, 64, 255}, false);
             }
         }
         if (!d.cursor.empty()) {

@@ -1,7 +1,9 @@
 #include "world/Survival.hpp"
+#include "world/Enchantments.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -263,6 +265,20 @@ bool canHarvest(ItemId tool, BlockId state) {
     return false;
 }
 
+float toolSpeed(const ItemStack& tool, BlockId state) {
+    return toolSpeed(tool.id, state) * enchant::miningMultiplier(tool);
+}
+
+float breakProgress(BlockId state, const ItemStack& tool, bool onGround, bool eyesInWater) {
+    const float hardness = blockInfo(state).hardness;
+    if (hardness < 0.0f) return 0.0f;
+    if (hardness == 0.0f) return 1.0f;
+    float speed = toolSpeed(tool, state);
+    if (eyesInWater) speed /= 5.0f;
+    if (!onGround) speed /= 5.0f;
+    return speed / hardness / (canHarvest(tool.id, state) ? 30.0f : 100.0f);
+}
+
 float breakProgress(BlockId state, ItemId tool, bool onGround, bool eyesInWater) {
     const float hardness = blockInfo(state).hardness;
     if (hardness < 0.0f) return 0.0f;
@@ -311,6 +327,8 @@ float FoodStats::tick(float health, float maxHealth) {
 
 bool damageItem(ItemStack& stack, int amount) {
     if (stack.empty() || amount <= 0) return false;
+    const int unbreaking = enchant::unbreakingLevel(stack);
+    if (unbreaking > 0 && std::rand() % (unbreaking + 1) == 0) return false;  // Unbreaking chance to avoid wear
     const int max = itemInfo(stack.id).maxDamage;
     if (max <= 0) return false;  // tools/armour only
     stack.damage += amount;

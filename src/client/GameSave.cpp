@@ -20,10 +20,19 @@ using saveio::Reader;
 using saveio::Writer;
 
 constexpr char kMagic[8] = {'M', 'C', 'P', 'P', 'W', 'L', 'D', '1'};
-constexpr uint32_t kVersion = 5;
+constexpr uint32_t kVersion = 6;
 
-void writeItem(Writer& w, const ItemStack& s) { w.u16(s.id); w.i32(s.count); w.i32(s.damage); }
-ItemStack readItem(Reader& r) { return {static_cast<ItemId>(r.u16()), r.i32(), r.i32()}; }
+void writeItem(Writer& w, const ItemStack& s) {
+    w.u16(s.id); w.i32(s.count); w.i32(s.damage);
+    w.u32(static_cast<uint32_t>(s.enchants.size()));
+    for (const auto& [id, lvl] : s.enchants) { w.i32(id); w.i32(lvl); }
+}
+ItemStack readItem(Reader& r) {
+    ItemStack s{static_cast<ItemId>(r.u16()), r.i32(), r.i32()};
+    const uint32_t n = r.u32();
+    for (uint32_t i = 0; i < n && i < 64; ++i) s.enchants.push_back({r.i32(), r.i32()});
+    return s;
+}
 
 void writeMob(Writer& w, const entity::Mob& m) {
     w.u8(static_cast<uint8_t>(m.type));
@@ -151,6 +160,7 @@ bool Game::saveWorld(const std::string& path) const {
     w.i32(food_.food); w.i32(food_.timer); w.f32(food_.saturation); w.f32(food_.exhaustion);
     w.i32(air_); w.i32(fireTicks_); w.i32(invulnerable_); w.i32(hurtTime_); w.f32(fallDistance_);
     w.i32(selected_); w.i32(craftSize_);
+    w.i32(xp_); w.i32(xpLevel_);
     w.f64(player_.x); w.f64(player_.y); w.f64(player_.z);
     w.f64(player_.prevX); w.f64(player_.prevY); w.f64(player_.prevZ);
     w.f64(player_.vx); w.f64(player_.vy); w.f64(player_.vz);
@@ -217,6 +227,7 @@ bool Game::loadWorld(const std::string& path) {
     food_.food = r.i32(); food_.timer = r.i32(); food_.saturation = r.f32(); food_.exhaustion = r.f32();
     air_ = r.i32(); fireTicks_ = r.i32(); invulnerable_ = r.i32(); hurtTime_ = r.i32(); fallDistance_ = r.f32();
     selected_ = r.i32(); craftSize_ = r.i32();
+    if (version >= 6) { xp_ = r.i32(); xpLevel_ = r.i32(); }
     player_.x = r.f64(); player_.y = r.f64(); player_.z = r.f64();
     player_.prevX = r.f64(); player_.prevY = r.f64(); player_.prevZ = r.f64();
     player_.vx = r.f64(); player_.vy = r.f64(); player_.vz = r.f64();

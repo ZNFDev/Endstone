@@ -755,6 +755,8 @@ void Game::drawFrame(float alpha) {
     d.showDebug = showDebug_; d.underwater = sky_.underwater;
     d.trades = screen_ == 5 ? &tradeOffers_ : nullptr;
     d.tradeSelected = tradeSelected_;
+    d.enchantOffers = screen_ == 8 ? enchantOffers_ : std::vector<ItemStack>{};
+    d.enchantCosts = screen_ == 8 ? enchantCosts_ : std::vector<int>{};
     d.inventoryOpen = inventoryOpen_; d.paused = paused_; d.inventory = creative_ ? &inventory_ : nullptr;
     if (showDebug_) {
         char buf[160];
@@ -1003,6 +1005,29 @@ void Game::playLoop() {
             world_->setBlock(bx - 1, py, bz, findBlock("hopper"));
             world_->setBlock(bx, py, bz + 1, findBlock("dispenser"));
             mc::tile::onChestChanged(*world_, {bx, py, bz});
+            openContainer({bx, py, bz});
+        }
+        if (frame == 2 && cfg_.testEnchant) {  // dev: enchanting / anvil / grindstone / brewing (--test-enchant)
+            const double yaw = player_.yaw * math::kPi / 180.0;
+            const double fx = -std::sin(yaw), fz = std::cos(yaw), rx = -fz, rz = fx;
+            const int py = math::floorInt(player_.y);
+            for (int dx = -3; dx <= 3; ++dx) for (int dz = 0; dz <= 8; ++dz) {
+                const int bx = math::floorInt(player_.x + fx * dz + rx * dx), bz = math::floorInt(player_.z + fz * dz + rz * dx);
+                world_->setBlock(bx, py - 1, bz, findBlock("stone"));
+                for (int dy = 0; dy < 5; ++dy) world_->setBlock(bx, py + dy, bz, BlockId::Air);
+            }
+            const int bx = math::floorInt(player_.x + fx * 3), bz = math::floorInt(player_.z + fz * 3);
+            world_->setBlock(bx, py, bz, findBlock("enchanting_table"));
+            world_->setBlock(bx + 2, py, bz, findBlock("anvil"));
+            world_->setBlock(bx - 2, py, bz, findBlock("grindstone"));
+            world_->setBlock(bx, py, bz + 2, findBlock("brewing_stand"));
+            for (int dx = -2; dx <= 2; ++dx) for (int dz = -2; dz <= 2; ++dz)
+                if (std::abs(dx) == 2 || std::abs(dz) == 2) world_->setBlock(bx + dx, py, bz + dz, findBlock("bookshelf"));
+            Container* c = world_->container({bx, py, bz});
+            if (c && c->items.size() >= 2) {
+                c->items[0] = {findItem("diamond_pickaxe"), 1};
+                c->items[1] = {findItem("lapis_lazuli"), 3};
+            }
             openContainer({bx, py, bz});
         }
         if (frame == 2 && cfg_.testParticles) {

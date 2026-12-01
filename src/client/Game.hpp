@@ -78,6 +78,7 @@ struct GameConfig {
     bool testRedstone = false;    // dev: lever -> wire -> lamp circuit
     bool testTrade = false;       // dev: villager with the trading screen open
     bool testTile = false;        // dev: double chest, hopper and dispenser with the chest GUI open
+    bool testEnchant = false;     // dev: enchanting table, anvil, grindstone and brewing stand
     std::string holdItem;         // dev: put this item in the selected hotbar slot (hand rendering screenshots)
 };
 
@@ -153,6 +154,7 @@ private:
     void respawn();
     void survivalTick(bool wasOnGround, double prevY);
     void clickSlot(int slot, bool right, bool shift = false);
+    void refreshEnchantOffers();
     bool openTrade(size_t entityIndex);
     void drawDrops(float alpha);
     void drawBreakOverlay();
@@ -168,6 +170,8 @@ private:
     std::string containerTitle_, furnaceGui_ = "furnace";
     std::vector<ItemStack> ender_ = std::vector<ItemStack>(27);
     std::vector<TradeOffer> tradeOffers_;
+    std::vector<ItemStack> enchantOffers_;
+    std::vector<int> enchantCosts_;
     int tradeTarget_ = -1, tradeSelected_ = 0;  // the player's ender chest
     std::vector<ItemStack>* openItems();
     bool openContainer(BlockPos pos);
@@ -177,6 +181,7 @@ private:
     ItemStack cursor_;
     std::vector<Drop> drops_;
     FoodStats food_;
+    int xp_ = 0, xpLevel_ = 0;  // experience points and level (enchanting / anvil costs)
     float health_ = 20, lastDamage_ = 0, fallDistance_ = 0, breakAmount_ = 0;
     int invulnerable_ = 0, hurtTime_ = 0, air_ = 300, fireTicks_ = 0, useTicks_ = 0, breakDelay_ = 0;
     BlockPos breakPos_{}, spawnPos_{};

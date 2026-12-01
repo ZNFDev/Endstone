@@ -52,6 +52,8 @@
 #include "world/Farming.hpp"
 #include "world/Trading.hpp"
 #include "world/TileEntities.hpp"
+#include "world/Enchantments.hpp"
+#include "world/PotionTypes.hpp"
 #include "world/BlockModel.hpp"
 #include "world/BlockBehaviour.hpp"
 #include "world/Fluids.hpp"
@@ -1575,6 +1577,31 @@ int main() {
         redstone::setEntityPresence(w, {});
         w.tick(0, 0, 0, 0);
         CHECK(propertyOf(w.getBlock(14, y, 14), "powered") == "false", "a pressure plate releases when the entity leaves");
+    }
+
+    // --- phase 5: enchanting and brewing ---
+    {
+        ItemStack pick{findItem("diamond_pickaxe"), 1};
+        CHECK(enchant::canApply(enchant::byName("efficiency")->id, pick) && !enchant::canApply(enchant::byName("sharpness")->id, pick),
+              "enchantments only apply to compatible items");
+        CHECK(enchant::generate(pick, 12345, 30) > 0 && !pick.enchants.empty(), "the enchanting table rolls enchantments");
+        CHECK(enchant::miningMultiplier(pick) > 1.0f, "Efficiency speeds up mining");
+        ItemStack sword{findItem("diamond_sword"), 1};
+        enchant::add(sword, enchant::byName("sharpness")->id, 3);
+        CHECK(enchant::damageMultiplier(sword, "monster") > 1.0f, "Sharpness increases melee damage");
+        std::vector<ItemStack> armor(4);
+        armor[3] = {findItem("diamond_chestplate"), 1};
+        enchant::add(armor[3], enchant::byName("protection")->id, 4);
+        CHECK(enchant::protectionLevel(armor, "other") == 4, "Protection reduces incoming damage");
+        CHECK(potiontypes::brewResult("nether_wart") == potiontypes::Awkward &&
+              !potiontypes::potionFor(potiontypes::Healing).effects.empty(), "brewing ingredients map to potion effects");
+        Container c;
+        c.items.resize(5);
+        c.items[0] = {findItem("potion"), 1, potiontypes::Water};
+        c.items[3] = {findItem("nether_wart"), 1};
+        c.items[4] = {findItem("blaze_powder"), 1};
+        for (int i = 0; i < 405; ++i) brewingTick(c);
+        CHECK(c.items[0].damage == potiontypes::Awkward && c.items[3].empty(), "a brewing stand turns water into an awkward potion");
     }
 
     // --- phase 5: tile entity inventories ---

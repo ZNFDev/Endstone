@@ -14,7 +14,8 @@ namespace mc {
 struct ItemStack {
     ItemId id = kNoItem;
     int count = 0;
-    int damage = 0;  // ItemStack.getDamage(): durability used, 0 = pristine
+    int damage = 0;  // ItemStack.getDamage(): durability used, 0 = pristine (potion id for potion items)
+    std::vector<std::pair<int, int>> enchants;  // (enchantment id, level), empty when unenchanted
     bool empty() const { return id == kNoItem || count <= 0; }
 };
 
@@ -34,10 +35,12 @@ std::vector<ItemStack> lootDrops(const std::string& table, BlockId state, ItemId
 
 // ToolItem.getDestroySpeed
 float toolSpeed(ItemId tool, BlockId state);
+float toolSpeed(const ItemStack& tool, BlockId state);  // includes the Efficiency enchantment
 // PlayerEntity.canHarvestBlock (material needs no tool, or the tool can harvest it)
 bool canHarvest(ItemId tool, BlockId state);
 // Block.getPlayerRelativeBlockHardness: break progress per tick (>= 1 breaks); 0 = unbreakable
 float breakProgress(BlockId state, ItemId tool, bool onGround, bool eyesInWater);
+float breakProgress(BlockId state, const ItemStack& tool, bool onGround, bool eyesInWater);
 
 // FoodStats (1.14)
 struct FoodStats {

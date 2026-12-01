@@ -1,4 +1,5 @@
 #include "world/Crafting.hpp"
+#include "world/PotionTypes.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -237,6 +238,8 @@ int fuelTime(ItemId fuel) {
 int containerSize(const std::string& b) {
     if (b == "furnace" || b == "blast_furnace" || b == "smoker") return 3;
     if (b == "hopper" || b == "brewing_stand") return 5;
+    if (b == "enchanting_table") return 2;
+    if (b == "anvil" || b == "chipped_anvil" || b == "damaged_anvil" || b == "grindstone") return 3;
     if (b == "dispenser" || b == "dropper") return 9;
     if (b == "chest" || b == "trapped_chest" || b == "barrel" || (b.size() >= 11 && b.compare(b.size() - 11, 11, "shulker_box") == 0)) return 27;
     return 0;
@@ -279,6 +282,37 @@ bool furnaceTick(Container& c, const std::string& block) {
     }
     (void)was;
     return c.burn > 0;
+}
+
+bool brewingTick(Container& c) {
+    if (c.items.size() < 5) c.items.resize(5);
+    ItemStack& ingredient = c.items[3];
+    ItemStack& fuel = c.items[4];
+    if (c.fuel <= 0 && !fuel.empty() && std::string(itemInfo(fuel.id).name) == "blaze_powder") {
+        c.fuel = 20;
+        if (--fuel.count <= 0) fuel = {};
+    }
+    if (c.fuel <= 0) { c.brew = 0; return false; }
+    const int result = ingredient.empty() ? -1 : potiontypes::brewResult(itemInfo(ingredient.id).name);
+    bool hasBottle = false;
+    for (int i = 0; i < 3; ++i) {
+        const std::string n = itemInfo(c.items[i].id).name;
+        if (n == "potion" || n == "splash_potion" || n == "lingering_potion") hasBottle = true;
+    }
+    if (result == -1 || !hasBottle) { c.brew = 0; return true; }
+    if (++c.brew < 400) return true;
+    c.brew = 0;
+    --c.fuel;
+    for (int i = 0; i < 3; ++i) {
+        ItemStack& b = c.items[i];
+        const std::string n = itemInfo(b.id).name;
+        if (n != "potion" && n != "splash_potion" && n != "lingering_potion") continue;
+        if (result == -2) {  // gunpowder: potion -> splash potion
+            if (n == "potion") b.id = findItem("splash_potion");
+        } else if (n == "potion") b.damage = result;
+    }
+    if (--ingredient.count <= 0) ingredient = {};
+    return true;
 }
 
 }  // namespace mc

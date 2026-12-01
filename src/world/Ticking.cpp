@@ -585,7 +585,8 @@ void World::tick(int pcx, int pcz, int radius, int skyDarken) {
         const BlockId s = getBlock(p.x, p.y, p.z);
         const std::string& n = stateDesc(s).name;
         if (containerSize(n) == 0) { it = containers_.erase(it); continue; }
-        if (containerSize(n) == 3) {
+        if (n == "brewing_stand") brewingTick(it->second.second);
+        else if (containerSize(n) == 3 && n != "anvil" && n != "chipped_anvil" && n != "damaged_anvil" && n != "grindstone") {
             const bool lit = furnaceTick(it->second.second, n);
             if ((propertyOf(s, "lit") == "true") != lit) setBlock(p.x, p.y, p.z, withProperty(s, "lit", lit ? "true" : "false"));
         }
