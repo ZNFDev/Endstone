@@ -16,6 +16,11 @@ Fixed in earlier passes:
 - HUD hidden while a container is open: hotbar, stats and item-name text gated on `!inventoryOpen` (vanilla behavior).
 - Redstone: wire renders with power-based red tint, connections to adjacent wires/sources, lamps are consumers (no feedback), lever→wire→lamp verified in selftest and `qa_redstone.png`.
 
+Fixed in phase 6 (Nether):
+- Nether terrain, caves and lava sea: `NetherGenerator` matches the vanilla density/surface constants; `Carvers::carveNether` ports `NetherCaveWorldCarver` (0.2 probability, `nextInt(128)` start, radius `(f*2+f)*2`, y-scale 5.0, max height 128) and fills carved cells at y≤31 with lava. `NetherBiome` spring/glowstone/quartz/fire decoration runs after carving.
+- Portals: obsidian frame lighting with flint and steel, 8:1 coordinate scaling, creative 1-tick / survival 80-tick wait, 80-tick post-travel cooldown; `--test-portal` and `--test-travel` QA flags.
+- Dimension state: save format v8 stores the active dimension, both worlds' edits/containers and player states, and the portal cooldown (a reload inside a portal no longer bounces back). A copied save keeps its own folder name.
+
 Fixed in phase 5:
 - Tile entities: `Container` gained cooldown/fuel/brew/signal fields (save format v4); `containerSize` covers hoppers (5), dispensers/droppers (9), enchanting tables (2), anvils/grindstones (3) and brewing stands (5). Double chests share one 54-slot inventory keyed by the lower x/z half, with `type=left/right/single` block states and a 256px-tall GUI (`qa_tile.png`). Hoppers pull from containers/drops above and push into the faced container; dispensers/droppers dispense on a redstone rising edge.
 - Redstone completed: repeaters (directional input, scheduled delay), comparators (side input, compare/subtract), pistons (real block movement with head and retraction), observers (neighbor-change pulse), pressure plates (entity presence), daylight detectors (sky-darken power), wooden buttons, wall torches, redstone blocks, iron door/trapdoor halves, and every-tick polling. Covered by selftest.
@@ -28,7 +33,8 @@ Known remaining gaps:
 - Villager schedules and gossip are simplified (no full memory/sensor system); raids are not ported.
 - Iron golem model proportions are approximate (`qa_iron_golem.png`).
 - Thrown potion entity has no visual model; lingering clouds are not rendered.
-- No Nether/End, boats/minecarts, multiplayer, commands, advancements or statistics.
+- The Nether has no mobs, fortresses/bastions, nether wart/farming or portals' full vanilla placement rules; the End,
+  boats/minecarts, multiplayer, commands, advancements and statistics are not ported yet.
 
 Environment notes: build with CMake + raylib 5.5 (FETCHCONTENT_SOURCE_DIR_RAYLIB), run the selftest from minecraftassets/ (cd minecraftassets && ../build/selftest).
 

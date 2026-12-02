@@ -10,17 +10,21 @@
 
 #include "core/Types.hpp"
 #include "world/Chunk.hpp"
+#include "world/gen/Carvers.hpp"
 #include "world/gen/OverworldGenerator.hpp"
+#include "world/gen/NetherGenerator.hpp"
 
 namespace mc {
 
 class World {
 public:
-    explicit World(int64_t seed);
+    explicit World(int64_t seed, Dimension dimension = Dimension::Overworld);
     ~World();
 
     int64_t seed() const { return seed_; }
+    Dimension dimension() const { return dimension_; }
     const gen::OverworldGenerator& generator() const { return generator_; }
+    const gen::NetherGenerator& netherGenerator() const { return netherGenerator_; }
 
     // ---- block access (world coordinates) ----
     BlockId getBlock(int x, int y, int z) const;
@@ -41,6 +45,9 @@ public:
     // Generates / decorates chunks around the player (nearest first) within `budgetMs`, and
     // unloads chunks that are out of range.
     void updateLoading(int playerChunkX, int playerChunkZ, int radius, double budgetMs);
+    // Forces a rectangular chunk area to base generation and decoration (portal destination / teleport safety).
+    void ensureArea(int minCx, int minCz, int maxCx, int maxCz);
+    int terrainHeight(int x, int z, bool includeWater = true) const;
 
     // Vanilla decorates a chunk from its own origin with a 3x3 region, so a chunk is final once it and its
     // 8 neighbours are decorated.
@@ -97,7 +104,10 @@ private:
     }
 
     int64_t seed_;
+    Dimension dimension_;
     gen::OverworldGenerator generator_;
+    gen::NetherGenerator netherGenerator_;
+    gen::Carvers carvers_;
     std::unordered_map<ChunkPos, std::unique_ptr<Chunk>, ChunkPosHash> chunks_;
     std::vector<ChunkPos> edited_;
     std::vector<ChunkPos> unloaded_;

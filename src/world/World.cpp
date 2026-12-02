@@ -43,7 +43,8 @@ int decode26(int64_t v) {
 }
 }  // namespace
 
-World::World(int64_t seed) : seed_(seed), generator_(seed) {}
+World::World(int64_t seed, Dimension dimension)
+    : seed_(seed), dimension_(dimension), generator_(seed), netherGenerator_(seed), carvers_(seed) {}
 World::~World() { redstone::forget(*this); }
 
 const Chunk* World::getChunk(int cx, int cz) const {
@@ -122,14 +123,19 @@ int World::surfaceHeight(int x, int z) const {
 
 BiomeId World::getBiome(int x, int z) const {
     const Chunk* c = getChunk(x >> 4, z >> 4);
-    return c ? c->biome(x & 15, z & 15) : generator_.biomes().getBiome(x, z);
+    if (c) return c->biome(x & 15, z & 15);
+    return dimension_ == Dimension::Nether ? BiomeId::Nether : generator_.biomes().getBiome(x, z);
 }
 
 Chunk& World::generateBase(int cx, int cz) {
     auto chunk = std::make_unique<Chunk>(ChunkPos{cx, cz});
-    gen::TerrainAdaptation adapt;
-    gen::collectTerrainAdaptation(*this, cx, cz, adapt);  // villages / outposts reshape the terrain around them
-    generator_.generateBase(*chunk, &adapt);
+    if (dimension_ == Dimension::Nether) {
+        netherGenerator_.generateBase(*chunk);
+    } else {
+        gen::TerrainAdaptation adapt;
+        gen::collectTerrainAdaptation(*this, cx, cz, adapt);  // villages / outposts reshape the terrain around them
+        generator_.generateBase(*chunk, &adapt);
+    }
     Chunk& ref = *chunk;
     chunks_[{cx, cz}] = std::move(chunk);
     return ref;
@@ -151,7 +157,11 @@ void World::applyEdits(Chunk& c, int cx, int cz) const {
 
 void World::decorate(int cx, int cz) {
     inDecoration_ = true;
-    gen::decorateChunk(*this, seed_, cx, cz);
+    if (dimension_ == Dimension::Nether) {
+        if (Chunk* c = getChunk(cx, cz)) carvers_.carveNether(*c);
+        netherGenerator_.decorate(*this, cx, cz);
+    }
+    else gen::decorateChunk(*this, seed_, cx, cz);
     inDecoration_ = false;
     Chunk& c = *getChunk(cx, cz);
     applyEdits(c, cx, cz);  // player edits win over generated/decorated blocks
@@ -242,6 +252,32 @@ void World::updateLoading(int pcx, int pcz, int radius, double budgetMs) {
         const int cx = pcx + dx, cz = pcz + dz;
         if (!getChunk(cx, cz)) generateBase(cx, cz);
     }
+}
+
+void World::ensureArea(int minCx, int minCz, int maxCx, int maxCz) {
+    // A chunk is decorated from its own origin with a 3x3 neighbourhood, so generate a two-chunk margin
+    // before decorating the requested rectangle.
+    for (int cx = minCx - 2; cx <= maxCx + 2; ++cx)
+        for (int cz = minCz - 2; cz <= maxCz + 2; ++cz)
+            if (!getChunk(cx, cz)) generateBase(cx, cz);
+    for (int cx = minCx; cx <= maxCx; ++cx) {
+        for (int cz = minCz; cz <= maxCz; ++cz) {
+            Chunk* c = getChunk(cx, cz);
+            if (!c || c->status != Chunk::Status::Base) continue;
+            bool ready = true;
+            for (int ox = -1; ox <= 1 && ready; ++ox)
+                for (int oz = -1; oz <= 1; ++oz) {
+                    const Chunk* n = getChunk(cx + ox, cz + oz);
+                    if (!n || n->status == Chunk::Status::Empty) { ready = false; break; }
+                }
+            if (ready) decorate(cx, cz);
+        }
+    }
+}
+
+int World::terrainHeight(int x, int z, bool includeWater) const {
+    if (dimension_ == Dimension::Nether) return netherGenerator_.terrainHeight(x, z);
+    return generator_.terrainHeight(x, z, includeWater);
 }
 
 std::vector<ChunkPos> World::takeEditedChunks() {

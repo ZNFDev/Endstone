@@ -194,8 +194,10 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
 - Dungeons: spawners spawn nothing yet. Coral picks from the block tags in their JSON order (vanilla's tag order is a
   hash order).
 - Liquids flow, but the full vanilla flow scheduler (waterlogged spread, infinite sources) is simplified.
-- **Not ported yet: the Nether and the End dimensions and their mobs/bosses, raids, boats/minecarts, most remaining
-  passive mobs (cat, snow golem, wandering trader, parrot, fox, bee...), commands, advancements and statistics.**
+- **The Nether is playable** (terrain, lava sea, caves, glowstone/quartz/springs, portals and dimension travel), but
+  its mobs, fortresses/bastions, nether wart/farming and the End are not ported yet. Also missing: raids,
+  boats/minecarts, most remaining passive mobs (cat, snow golem, wandering trader, parrot, fox, bee...), commands,
+  advancements and statistics.
 - No multiplayer/networking. World saving is single-player and stores player edits rather than whole chunks.
 - Pack JSON models (`blockstates/` + `models/`: parents, texture variables, element/face uv, uv rotation, element
   rotation with rescale, cullface, tintindex, shade, variant x/y rotation, multipart) are used for the newer blocks:
@@ -217,8 +219,9 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
 
 - **Overall completion**: ~72%
 - **Overworld survival**: ~92%
-- **Phase 5 added**: persistent tile entities (double chests, hoppers, dispensers, droppers, brewing stands), full
-  redstone components (repeaters, comparators, pistons, observers, plates, daylight detectors), complete crop growth
-  and animal taming/breeding, villager professions/workstations/restock/gossip and iron golems, enchanting (37
-  enchantments, table/anvil/grindstone, XP), brewing with potion effects, and mob spawn/predator polish.
-- **Next phases**: Nether & End dimensions, transportation (boats/minecarts/rails), multiplayer, performance/polish.
+- **Phase 6 added**: the Nether dimension — vanilla density/surface generation, netherrack caves and the y≤31 lava
+  sea (NetherCaveWorldCarver), lava springs, glowstone/quartz/fire decoration, obsidian portals with flint-and-steel
+  ignition and 8:1 coordinate travel, dimension-aware sky/fog/lighting, and save format v8 (active dimension,
+  per-dimension player state/edits, portal cooldown).
+- **Next phases**: End dimension, Nether mobs/structures/farming, transportation (boats/minecarts/rails), multiplayer,
+  performance/polish.

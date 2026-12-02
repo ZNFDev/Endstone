@@ -21,6 +21,7 @@ struct SkyState {
     float gamma = 0.0f;         // vanilla brightness option (0 moody .. 1 bright)
     Color skyColor{120, 167, 255, 255};
     bool underwater = false;
+    bool nether = false;
 };
 
 // Owns all GPU meshes. Decides which chunks to (re)mesh, uploads finished meshes and draws them.
@@ -61,7 +62,7 @@ private:
     Texture2D atlas_;
     Shader shader_{};
     Material material_{};
-    int locViewPos_ = -1, locDaylight_ = -1, locGamma_ = -1, locFogColor_ = -1, locFogStart_ = -1, locFogEnd_ = -1, locFogDensity_ = -1;
+    int locViewPos_ = -1, locDaylight_ = -1, locAmbient_ = -1, locGamma_ = -1, locFogColor_ = -1, locFogStart_ = -1, locFogEnd_ = -1, locFogDensity_ = -1;
 
     MeshWorker worker_;
     std::unordered_map<ChunkPos, ChunkRender, ChunkPosHash> chunks_;

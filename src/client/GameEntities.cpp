@@ -214,6 +214,7 @@ void Game::tickEntities() {
     playerProxy_->syncFrom(player_.x, player_.y, player_.z, player_.onGround, player_.yaw, player_.pitch);
     playerProxy_->setHealth(health_);  // the game owns health; the proxy carries the potion effects acting on it
     playerProxy_->tickWindow();
+    if (world_->dimension() != Dimension::Overworld) return;  // no nether mobs yet; keep overworld entities frozen
     if (playerProxy_->getHealth() > health_) health_ = playerProxy_->getHealth();  // regeneration healed the proxy
     player_.speedScale = float(playerProxy_->getAttribute(entity::attr::MOVEMENT_SPEED)->value() / 0.1);
     playerProxy_->getItemInSlot(0) = inv_[selected_];  // what the player holds tempts animals

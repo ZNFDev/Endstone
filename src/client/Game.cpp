@@ -178,13 +178,16 @@ void Game::startWorld() {
     const std::string path = savePath();
     int64_t savedSeed = 0, savedTime = 0;
     double sx = 0, sy = 0, sz = 0;
-    const bool hasSave = peekSave(path, savedSeed, sx, sy, sz, savedTime);
+    Dimension savedDimension = Dimension::Overworld;
+    const bool hasSave = peekSave(path, savedSeed, sx, sy, sz, savedTime, savedDimension);
     if (hasSave) {
         cfg_.seed = savedSeed; cfg_.seedGiven = true;
         cfg_.hasSpawn = true; cfg_.hasSpawnY = true;
         cfg_.spawnX = math::floorInt(sx); cfg_.spawnY = math::floorInt(sy); cfg_.spawnZ = math::floorInt(sz);
     }
-    world_ = std::make_unique<World>(cfg_.seed);
+    dimension_ = savedDimension;
+    world_ = std::make_unique<World>(cfg_.seed, savedDimension);
+    otherWorld_ = std::make_unique<World>(cfg_.seed, savedDimension == Dimension::Overworld ? Dimension::Nether : Dimension::Overworld);
     const int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 4);
     renderer_ = std::make_unique<WorldRenderer>(*world_, atlas_->texture(), threads);
     player_ = entity::Player{};
@@ -207,6 +210,12 @@ void Game::startWorld() {
     menu_ = Menu::None;
     loadingPhase();
     if (hasSave) loadWorld(path);  // exact player state, inventory, edits, containers and entities
+    if (cfg_.testNether && dimension_ == Dimension::Overworld) switchDimension(Dimension::Nether);
+    if (cfg_.testPortal || cfg_.testTravel) buildDevPortal();
+    if (cfg_.testTravel && overworldPortalValid_) {
+        player_.teleport(overworldPortal_.x + 0.5, overworldPortal_.y + 1.0, overworldPortal_.z + 0.5);
+        player_.yaw = 180.0f;
+    }
 }
 
 void Game::endWorld() {
@@ -216,6 +225,9 @@ void Game::endWorld() {
     entity::WorldHooks::allEntities = nullptr; entity::WorldHooks::closestPlayer = nullptr; entity::WorldHooks::isDaytime = nullptr; entity::WorldHooks::explode = nullptr;
     renderer_.reset();
     world_.reset();
+    otherWorld_.reset();
+    dimension_ = Dimension::Overworld;
+    overworldInitialized_ = netherInitialized_ = false;
     mobs_.clear();
     drops_.clear();
     captureMouse(false);
@@ -243,6 +255,7 @@ void Game::captureMouse(bool capture) {
 // ----------------------------------------------------------------------------- start-up
 void Game::findSpawn(int& sx, int& sz) const {
     if (cfg_.hasSpawn) { sx = cfg_.spawnX; sz = cfg_.spawnZ; return; }
+    if (world_->dimension() == Dimension::Nether) { sx = 0; sz = 0; return; }  // arrival portal is carved in loadingPhase
     const auto& gen = world_->generator();
     // Walk outwards in rings until we find dry land that is not a river or beach.
     for (int r = 0; r < 600; ++r) {
@@ -286,10 +299,17 @@ void Game::loadingPhase() {
         if (ready || waited > 90.0) break;
     }
 
-    int y = kChunkHeight - 1;
-    while (y > 0 && !blockInfo(world_->getBlock(sx, y, sz)).collidable) --y;
-    player_.teleport(sx + 0.5, cfg_.hasSpawnY ? cfg_.spawnY + 0.0 : y + 1.0 + cfg_.raise, sz + 0.5);
-    spawnPos_ = {sx, y + 1, sz};
+    if (world_->dimension() == Dimension::Nether) {
+        const BlockPos portal = ensurePortal(*world_, sx, 40, sz, true);
+        netherPortal_ = portal; netherPortalValid_ = true;
+        player_.teleport(portal.x + 0.5, portal.y + 1.0, portal.z + 0.5);
+        spawnPos_ = {portal.x, portal.y + 1, portal.z};
+    } else {
+        int y = kChunkHeight - 1;
+        while (y > 0 && !blockInfo(world_->getBlock(sx, y, sz)).collidable) --y;
+        player_.teleport(sx + 0.5, cfg_.hasSpawnY ? cfg_.spawnY + 0.0 : y + 1.0 + cfg_.raise, sz + 0.5);
+        spawnPos_ = {sx, y + 1, sz};
+    }
     if (cfg_.yawGiven) player_.yaw = cfg_.yaw;
     player_.pitch = cfg_.pitch;
     player_.flying = cfg_.fly;
@@ -311,6 +331,7 @@ void Game::tick() {
     const double prevY = player_.y;
     if (dead_) in = {};
     player_.tick(*world_, in);
+    tickPortal();
     {   // LivingEntity limb swing, body yaw following the head, and PlayerEntity camera bob
         const double dx = player_.x - player_.prevX, dz = player_.z - player_.prevZ, d = std::sqrt(dx * dx + dz * dz);
         prevSwingAmt_ = swingAmt_;
@@ -373,9 +394,9 @@ void Game::tick() {
     }
     survivalTick(wasOnGround, prevY);
     particles::tick(kTickSeconds);
-    tickDrops();
+    if (dimension_ == Dimension::Overworld) tickDrops();
     tickTileEntities();
-    tickMobs();
+    if (dimension_ == Dimension::Overworld) tickMobs();
     if (world_) {  // pressure plates read the positions of the player, mobs and item entities
         std::vector<mc::BlockPos> occupied;
         occupied.push_back({math::floorInt(player_.x), math::floorInt(player_.y), math::floorInt(player_.z)});
@@ -404,8 +425,18 @@ void Game::placeBlock() {
     c.pitch = player_.pitch;
     c.sneaking = player_.sneaking;
     if (!c.sneaking && !creative_ && openContainer(c.clicked)) return;
-    if (!c.sneaking && useBlock(*world_, c)) return;  // doors, levers, gates... (sneak to place against them)
     ItemStack& held = inv_[selected_];
+    {
+        if (!held.empty() && itemInfo(held.id).name == "flint_and_steel" &&
+            stateDesc(world_->getBlock(c.clicked.x, c.clicked.y, c.clicked.z)).name == "obsidian" &&
+            lightPortal(c.clicked)) {
+            sound::play("fizz", 0.7f, 0.8f);
+            if (!creative_) { if (--held.count <= 0) inv_[selected_] = {}; }  // durability is not modelled yet
+            startSwing();
+            return;
+        }
+    }
+    if (!c.sneaking && useBlock(*world_, c)) return;  // doors, levers, gates... (sneak to place against them)
     if (!held.empty()) {
         const std::string hn = itemInfo(held.id).name;
         if (hn.size() >= 4 && hn.compare(hn.size() - 4, 4, "_hoe") == 0 &&
@@ -654,6 +685,13 @@ void Game::handleInput(float dt) {
 
 // ----------------------------------------------------------------------------- sky / frame
 void Game::updateSky() {
+    if (dimension_ == Dimension::Nether) {
+        sky_.nether = true;
+        sky_.daylight = 0.22f;
+        sky_.skyColor = {38, 11, 10, 255};
+        return;
+    }
+    sky_.nether = false;
     const double angle = std::fmod(static_cast<double>(time_), 24000.0) / 24000.0 * 2.0 * math::kPi;
     const double elevation = std::sin(angle);  // 0 at sunrise/sunset, 1 at noon
     const float t = static_cast<float>(math::clamp((elevation + 0.2) / 0.45, 0.0, 1.0));
@@ -707,16 +745,18 @@ void Game::drawFrame(float alpha) {
     BeginDrawing();
     ClearBackground(sky_.skyColor);
     BeginMode3D(camera_);
-    if (!sky_.underwater) sky_renderer_->drawCelestials(camera_, time_, sky_.daylight);
+    if (!sky_.underwater && !sky_.nether) sky_renderer_->drawCelestials(camera_, time_, sky_.daylight);
     renderer_->draw(camera_, static_cast<float>(w) / h, sky_, cfg_.renderDistance);
-    if (settings_.clouds) sky_renderer_->drawClouds(camera_, time_, static_cast<float>(alpha), sky_.daylight, cfg_.renderDistance);
+    if (settings_.clouds && !sky_.nether) sky_renderer_->drawClouds(camera_, time_, static_cast<float>(alpha), sky_.daylight, cfg_.renderDistance);
     if (target_.hit && !inventoryOpen_) {
         const BlockPos b = target_.block;
         DrawCubeWiresV({b.x + 0.5f, b.y + 0.5f, b.z + 0.5f}, {1.004f, 1.004f, 1.004f}, {0, 0, 0, 200});
     }
     drawBreakOverlay();
-    drawDrops(alpha);
-    drawMobs(alpha);
+    if (dimension_ == Dimension::Overworld) {
+        drawDrops(alpha);
+        drawMobs(alpha);
+    }
     particles::draw(camera_, alpha);
     if (settings_.thirdPerson != 0 && !dead_) {
         const float root[12] = {1, 0, 0, static_cast<float>(px), 0, 1, 0, static_cast<float>(py - player_.eyeHeight()), 0, 0, 1, static_cast<float>(pz)};

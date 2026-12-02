@@ -42,7 +42,7 @@ public:
     void setMoveForward(float v) { moveForward = v; }
     void setMoveVertical(float v) { moveVertical = v; }
     void setMoveStrafing(float v) { moveStrafing = v; }
-    void setAIMoveSpeed(float s) { LivingEntity::setAIMoveSpeed(s); setMoveForward(s); }
+    void setAIMoveSpeed(float s) override { LivingEntity::setAIMoveSpeed(s); setMoveForward(s); }
     virtual int getVerticalFaceSpeed() const { return 40; }
     virtual int getHorizontalFaceSpeed() const { return 75; }
     virtual int func_213396_dB() const { return 10; }

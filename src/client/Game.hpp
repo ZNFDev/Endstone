@@ -79,6 +79,9 @@ struct GameConfig {
     bool testTrade = false;       // dev: villager with the trading screen open
     bool testTile = false;        // dev: double chest, hopper and dispenser with the chest GUI open
     bool testEnchant = false;     // dev: enchanting table, anvil, grindstone and brewing stand
+    bool testNether = false;      // dev: start in the Nether (dimension / portal QA)
+    bool testPortal = false;      // dev: build an obsidian portal frame in front of the player
+    bool testTravel = false;      // dev: stand in the test portal long enough to travel (portal QA)
     std::string holdItem;         // dev: put this item in the selected hotbar slot (hand rendering screenshots)
 };
 
@@ -94,7 +97,8 @@ public:
     bool saveWorld(const std::string& path) const;
     bool loadWorld(const std::string& path);
     // Reads just enough of a save to pick the world seed and spawn before the World is constructed.
-    static bool peekSave(const std::string& path, int64_t& seed, double& x, double& y, double& z, int64_t& time);
+    static bool peekSave(const std::string& path, int64_t& seed, double& x, double& y, double& z, int64_t& time,
+                         Dimension& dimension);
     static bool mobTypeByName(const std::string& name, entity::MobType& out);
 
 private:
@@ -226,6 +230,29 @@ private:
     void knockbackPlayer(double fromX, double fromZ, double strength);
     void updateSky();
     void drawFrame(float alpha);
+
+    // ---- dimensions and Nether portals (GameDimensions.cpp) ----
+    struct DimensionPlayerState {
+        double x = 0, y = 80, z = 0, vx = 0, vy = 0, vz = 0;
+        float yaw = 0, pitch = 0;
+        bool onGround = false, flying = false, sprinting = false, sneaking = false;
+    };
+    std::unique_ptr<World> otherWorld_;       // the inactive dimension; swaps with world_ on travel
+    Dimension dimension_ = Dimension::Overworld;
+    DimensionPlayerState overworldPlayer_, netherPlayer_;
+    int portalTicks_ = 0, portalCooldown_ = 0;
+    BlockPos overworldPortal_{}, netherPortal_{};
+    bool overworldPortalValid_ = false, netherPortalValid_ = false;
+    bool overworldInitialized_ = false, netherInitialized_ = false;
+    void switchDimension(Dimension target);
+    void capturePlayerState(DimensionPlayerState& out) const;
+    void applyPlayerState(const DimensionPlayerState& in);
+    void tickPortal();
+    bool lightPortal(BlockPos clicked);
+    bool findPortal(World& w, int originX, int originZ, BlockPos& out) const;
+    BlockPos ensurePortal(World& w, int x, int y, int z, bool axisX);
+    void teleportTo(Dimension target, BlockPos portal);
+    bool buildDevPortal();
     void captureMouse(bool capture);
 
     GameConfig cfg_;

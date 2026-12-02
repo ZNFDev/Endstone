@@ -747,6 +747,7 @@ int main() {
             CHECK(lone->getDistanceSq(*pl) < lone0 * 0.5, "a cow follows a player holding wheat (%.1f -> %.1f squared blocks)", lone0, lone->getDistanceSq(*pl));
             pl->getItemInSlot(0) = ItemStack{};
             lone->setPosition(0.5, 70.0, -1.5);
+            lone->getRNG().setSeed(12345);  // deterministic panic path (entity RNG is seeded from random_device)
             lone->setRevengeTarget(pl.get());
             const double x0 = lone->posX, z0 = lone->posZ;
             for (int i = 0; i < 60; ++i) { pl->tick(); lone->tick(); }
@@ -983,6 +984,7 @@ int main() {
             auto hop = spawn<SlimeEntity>(&w);
             hop->setPosition(34.5, 70.0, 10.5);
             hop->onGround = true;
+            hop->getRNG().setSeed(12345);  // deterministic hop timing/target
             WorldHooks::allEntities = [&] { return std::vector<Entity*>{pl.get(), hop.get()}; };
             WorldHooks::isDaytime = [] { return true; };
             double peak = 70.0, x0 = hop->posX, z0 = hop->posZ;
@@ -1624,6 +1626,39 @@ int main() {
         tile::onChestChanged(w, {9, y, 8});
         CHECK(tile::containerSlots(w, {8, y, 8}) == 27 && propertyOf(w.getBlock(8, y, 8), "type") == "single",
               "breaking one half turns the other back into a single chest");
+    }
+
+    // --- Nether dimension: 128-high cave terrain, lava sea, bedrock roof/floor
+    {
+        World nether(12345, Dimension::Nether);
+        nether.ensureArea(-1, -1, 2, 2);
+        const Chunk* c = nether.getChunk(0, 0);
+        CHECK(c != nullptr && c->status == Chunk::Status::Decorated, "nether chunk generated and decorated");
+        int air = 0, netherrack = 0, lava = 0, bedrock = 0, quartz = 0;
+        for (int cx = -1; cx <= 2; ++cx)
+        for (int cz = -1; cz <= 2; ++cz)
+        for (int x = 0; x < 16; ++x)
+            for (int z = 0; z < 16; ++z)
+                for (int y = 0; y < 128; ++y) {
+                    const Chunk* cc = nether.getChunk(cx, cz);
+                    if (!cc) continue;
+                    const BlockId s = cc->get(x, y, z);
+                    const std::string& n = stateDesc(s).name;
+                    if (n == "air" || n == "cave_air") ++air;
+                    else if (n == "netherrack") ++netherrack;
+                    else if (n == "lava") ++lava;
+                    else if (n == "bedrock") ++bedrock;
+                    else if (n == "nether_quartz_ore") ++quartz;
+                }
+        CHECK(air > 1000, "nether terrain has caves (air=%d)", air);
+        CHECK(netherrack > 5000, "netherrack is the mass of the Nether (netherrack=%d)", netherrack);
+        CHECK(lava > 0, "lava sea exists below y=32 (lava=%d)", lava);
+        CHECK(bedrock > 0, "bedrock floor/roof exists (bedrock=%d)", bedrock);
+        (void)quartz;
+        CHECK(c->get(0, 127, 0) == BlockId::Bedrock || c->get(0, 126, 0) == BlockId::Bedrock, "nether roof is sealed with bedrock");
+        CHECK(nether.getBiome(0, 0) == BiomeId::Nether, "nether biome lookup");
+        CHECK(nether.terrainHeight(0, 0) > 0, "nether terrain height is populated");
+        CHECK(stateDesc(blockState("nether_portal")).name == "nether_portal", "nether portal state exists");
     }
 
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");

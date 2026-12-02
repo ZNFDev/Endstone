@@ -16,9 +16,11 @@ public:
 
     // Runs the AIR stage (caves + canyons) and the LIQUID stage (ocean caves/canyons) for `chunk`.
     void carveChunk(Chunk& chunk) const;
+    // NetherCaveWorldCarver: hell caves carve netherrack and fill everything at or below y=31 with lava.
+    void carveNether(Chunk& chunk) const;
 
 private:
-    enum class Kind { Cave, Canyon, UnderwaterCave, UnderwaterCanyon };
+    enum class Kind { Cave, Canyon, UnderwaterCave, UnderwaterCanyon, NetherCave };
     struct Job;
 
     void runStage(Chunk& chunk, bool liquidStage) const;

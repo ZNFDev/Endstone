@@ -41,6 +41,7 @@ in float fragDist;
 in float fragBlock;
 uniform sampler2D texture0;
 uniform float daylight;
+uniform float ambient;
 uniform float gamma;
 uniform vec3 fogColor;
 uniform float fogStart;
@@ -52,6 +53,7 @@ void main() {
     if (tex.a < 0.1) discard;
     float level = max(fragColor.a * 15.0 - (1.0 - daylight) * 11.0, 0.0);
     float light = max(pow(0.8, 15.0 - level), 0.045);
+    light = max(light, ambient);  // nether ambient light: vanilla WorldProvider.hasSkyLight = false
     light = clamp(mix(light, 1.0 - pow(1.0 - light, 4.0), gamma), 0.0, 1.0);  // vanilla "Brightness" option
     // block light (torches, lava...): vanilla's warm lightmap colour, combined with the sky light
     float bLevel = fragBlock * 15.0;
@@ -97,6 +99,7 @@ WorldRenderer::WorldRenderer(World& world, Texture2D atlas, int meshThreads)
     shader_ = LoadShaderFromMemory(kVertexShader, kFragmentShader);
     locViewPos_ = GetShaderLocation(shader_, "viewPos");
     locDaylight_ = GetShaderLocation(shader_, "daylight");
+    locAmbient_ = GetShaderLocation(shader_, "ambient");
     locGamma_ = GetShaderLocation(shader_, "gamma");
     locFogColor_ = GetShaderLocation(shader_, "fogColor");
     locFogStart_ = GetShaderLocation(shader_, "fogStart");
@@ -243,13 +246,15 @@ int WorldRenderer::meshedChunkCount() const {
 
 void WorldRenderer::draw(const Camera3D& camera, float aspect, const SkyState& sky, int renderDistance) {
     const float fogEnd = renderDistance * 16.0f;
-    const float fogStart = fogEnd * 0.6f;
+    const float fogStart = fogEnd * (sky.nether ? 0.82f : 0.6f);
     // Underwater: FogRenderer's EXP2 water fog, density 0.05 minus 0.03 x waterBrightness^2 (fully adapted = 0.02)
     const float fogDensity = sky.underwater ? 0.02f : 0.0f;
     const float fogColor[3] = {sky.skyColor.r / 255.0f, sky.skyColor.g / 255.0f, sky.skyColor.b / 255.0f};
     const float view[3] = {camera.position.x, camera.position.y, camera.position.z};
     SetShaderValue(shader_, locViewPos_, view, SHADER_UNIFORM_VEC3);
     SetShaderValue(shader_, locDaylight_, &sky.daylight, SHADER_UNIFORM_FLOAT);
+    const float ambient = sky.nether ? 0.30f : 0.0f;
+    SetShaderValue(shader_, locAmbient_, &ambient, SHADER_UNIFORM_FLOAT);
     SetShaderValue(shader_, locGamma_, &sky.gamma, SHADER_UNIFORM_FLOAT);
     SetShaderValue(shader_, locFogColor_, fogColor, SHADER_UNIFORM_VEC3);
     SetShaderValue(shader_, locFogStart_, &fogStart, SHADER_UNIFORM_FLOAT);

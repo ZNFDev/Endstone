@@ -21,6 +21,7 @@ struct Carvers::Job {
     int tx, tz;      // target chunk
     Kind kind;       // which carver is running (selects the block rules)
     const std::array<bool, kMaxBlockIds>* carvable;
+    int maxHeight = kMaxHeight;  // carvers stop 8 blocks below this (128 for the Nether)
 };
 
 Carvers::Carvers(int64_t seed) : seed_(seed) {
@@ -39,6 +40,7 @@ Carvers::Carvers(int64_t seed) : seed_(seed) {
             mark(*set, findBlock(std::string(d) + "_terracotta"));
     }
     mark(carvableLand_, findBlock("packed_ice"));
+    mark(carvableLand_, findBlock("netherrack"));  // NetherCaveWorldCarver.carvableBlocks
     mark(carvableCaveSea_, findBlock("packed_ice"));
     for (auto* set : {&carvableCaveSea_, &carvableCanyonSea_})
         for (BlockId b : {BlockId::Sand, BlockId::Gravel, BlockId::Water, BlockId::Lava, obsidian_, BlockId::Air}) mark(*set, b);
@@ -48,6 +50,21 @@ Carvers::Carvers(int64_t seed) : seed_(seed) {
 void Carvers::carveChunk(Chunk& chunk) const {
     runStage(chunk, false);
     runStage(chunk, true);
+}
+
+void Carvers::carveNether(Chunk& chunk) const {
+    // NetherBiome: HELL_CAVE with ProbabilityConfig(0.2), one carver.
+    auto mask = std::make_unique<std::bitset<65536>>();
+    JavaRandom rand;
+    const int cx = chunk.pos.x, cz = chunk.pos.z;
+    for (int l = cx - 8; l <= cx + 8; ++l) {
+        for (int i1 = cz - 8; i1 <= cz + 8; ++i1) {
+            rand.setLargeFeatureSeed(seed_, l, i1);
+            if (rand.nextFloat() > 0.2f) continue;
+            Job job{chunk, *mask, cx, cz, Kind::NetherCave, &carvableLand_, 128};
+            caveCarve(job, rand, l, i1);
+        }
+    }
 }
 
 void Carvers::runStage(Chunk& chunk, bool liquidStage) const {
@@ -86,10 +103,13 @@ void Carvers::runStage(Chunk& chunk, bool liquidStage) const {
 // ----------------------------------------------------------------------------- caves
 void Carvers::caveCarve(Job& j, JavaRandom& rand, int srcX, int srcZ) const {
     const int i = (4 * 2 - 1) * 16;
-    const int count = rand.nextInt(rand.nextInt(rand.nextInt(15) + 1) + 1);
+    const bool nether = j.kind == Kind::NetherCave;
+    // NetherCaveWorldCarver.func_222724_a() = 10 (CaveWorldCarver: 15).
+    const int count = rand.nextInt(rand.nextInt(rand.nextInt(nether ? 10 : 15) + 1) + 1);
     for (int k = 0; k < count; ++k) {
         const double d0 = srcX * 16 + rand.nextInt(16);
-        const double d1 = rand.nextInt(rand.nextInt(120) + 8);
+        // NetherCaveWorldCarver.generateCaveStartY: nextInt(128); the overworld nests nextInt(120) + 8.
+        const double d1 = nether ? rand.nextInt(128) : rand.nextInt(rand.nextInt(120) + 8);
         const double d2 = srcZ * 16 + rand.nextInt(16);
         int l = 1;
         if (rand.nextInt(4) == 0) {
@@ -97,13 +117,21 @@ void Carvers::caveCarve(Job& j, JavaRandom& rand, int srcX, int srcZ) const {
             caveRoom(j, rand.nextLong(), d0, d1, d2, f1, 0.5);
             l += rand.nextInt(4);
         }
+        // NetherCaveWorldCarver.func_222725_b() = 5.0 (CaveWorldCarver: 1.0).
+        const double yScale = nether ? 5.0 : 1.0;
         for (int k1 = 0; k1 < l; ++k1) {
             const float yaw = rand.nextFloat() * (kPiF * 2.0f);
             const float pitch = (rand.nextFloat() - 0.5f) / 4.0f;
-            float radius = rand.nextFloat() * 2.0f + rand.nextFloat();
-            if (rand.nextInt(10) == 0) radius *= rand.nextFloat() * rand.nextFloat() * 3.0f + 1.0f;
+            float radius;
+            if (nether) {
+                // NetherCaveWorldCarver.generateCaveRadius: (nextFloat * 2 + nextFloat) * 2.
+                radius = (rand.nextFloat() * 2.0f + rand.nextFloat()) * 2.0f;
+            } else {
+                radius = rand.nextFloat() * 2.0f + rand.nextFloat();
+                if (rand.nextInt(10) == 0) radius *= rand.nextFloat() * rand.nextFloat() * 3.0f + 1.0f;
+            }
             const int length = i - rand.nextInt(i / 4);
-            caveTunnel(j, rand.nextLong(), d0, d1, d2, radius, yaw, pitch, 0, length, 1.0);
+            caveTunnel(j, rand.nextLong(), d0, d1, d2, radius, yaw, pitch, 0, length, yScale);
         }
     }
 }
@@ -230,7 +258,7 @@ bool Carvers::carveEllipsoid(Job& j, int64_t seed, double x, double y, double z,
     const int i0 = std::max(math::floorInt(x - hr) - j.tx * 16 - 1, 0);
     const int j0 = std::min(math::floorInt(x + hr) - j.tx * 16 + 1, 16);
     const int k0 = std::max(math::floorInt(y - vr) - 1, 1);
-    const int l0 = std::min(math::floorInt(y + vr) + 1, kMaxHeight - 8);
+    const int l0 = std::min(math::floorInt(y + vr) + 1, j.maxHeight - 8);
     const int i1 = std::max(math::floorInt(z - hr) - j.tz * 16 - 1, 0);
     const int j1 = std::min(math::floorInt(z + hr) - j.tz * 16 + 1, 16);
     const bool underwater = j.kind == Kind::UnderwaterCave || j.kind == Kind::UnderwaterCanyon;
@@ -265,6 +293,12 @@ bool Carvers::carveBlock(Job& j, JavaRandom&, bool& grassSeen, int, int, int lx,
     if (j.mask[idx]) return false;
     j.mask.set(idx);
     const BlockId cur = j.chunk.get(lx, y, lz);
+    if (j.kind == Kind::NetherCave) {
+        // NetherCaveWorldCarver.carveBlock: every carved cell at or below y=31 becomes lava.
+        if (!(*j.carvable)[static_cast<int>(cur)]) return false;
+        j.chunk.set(lx, y, lz, y <= 31 ? lava_ : air_);
+        return true;
+    }
     const BlockId above = y + 1 < kChunkHeight ? j.chunk.get(lx, y + 1, lz) : BlockId::Air;
     if (cur == grass_ || cur == mycelium_) grassSeen = true;
     const bool carvable = (*j.carvable)[static_cast<int>(cur)] || ((cur == sand_ || cur == gravel_) && above != water_);
