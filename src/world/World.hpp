@@ -28,6 +28,9 @@ public:
     const gen::NetherGenerator& netherGenerator() const { return netherGenerator_; }
     const gen::EndGenerator& endGenerator() const { return endGenerator_; }
 
+    struct CityMarker { BlockPos pos; Rotation rotation; bool elytra; };
+    std::vector<CityMarker> pendingCityMarkers;  // drained by the owning game after chunk decoration
+
     // ---- block access (world coordinates) ----
     BlockId getBlock(int x, int y, int z) const;
     // Returns false if the chunk is not loaded or y is out of range. Edits made through this call

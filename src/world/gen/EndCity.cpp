@@ -70,7 +70,8 @@ protected:
             const BlockPos below{pos.x, pos.y - 1, pos.z};
             if (bb.contains(below) && stateDesc(w.getBlock(below.x, below.y, below.z)).name == "chest") rand.nextLong();
         }
-        // Sentry (shulker) / Elytra (item frame) deferred: entity markers need spawn plumbing.
+        if (bb.contains(pos) && (function == "Sentry" || function == "Elytra"))
+            w.pendingCityMarkers.push_back({pos, settings_.rotation, function == "Elytra"});
     }
 };
 

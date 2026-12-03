@@ -50,7 +50,7 @@ bool isButton(const std::string& n) { return n == "button" || n == "stone_button
 bool isPlate(const std::string& n) { return n.find("pressure_plate") != std::string::npos; }
 bool isDevice(const std::string& n) {
     return n == "redstone_lamp" || isPiston(n) || n == "iron_door" || n == "iron_trapdoor" ||
-           n == "note_block" || isRepeater(n) || isComparator(n) || n == "daylight_detector" ||
+           n == "note_block" || n == "powered_rail" || n == "activator_rail" || n == "detector_rail" || isRepeater(n) || isComparator(n) || n == "daylight_detector" ||
            n == "dispenser" || n == "dropper" || n == "hopper";
 }
 bool tracked(BlockId s) {
@@ -63,7 +63,7 @@ bool tracked(BlockId s) {
 std::unordered_map<const World*, std::unordered_map<int64_t, int>> g_timers;
 std::unordered_map<const World*, std::unordered_set<int64_t>> g_positions;
 std::unordered_map<const World*, bool> g_scanned;
-std::unordered_map<const World*, std::unordered_set<int64_t>> g_entityBlocks;
+std::unordered_map<const World*, std::unordered_set<int64_t>> g_entityBlocks, g_cartBlocks;
 std::unordered_map<const World*, std::unordered_map<int64_t, int>> g_comparatorPower;
 std::unordered_map<const World*, std::unordered_map<int64_t, bool>> g_pendingValue;
 std::unordered_map<const World*, std::unordered_set<int64_t>> g_observerPending;
@@ -157,7 +157,7 @@ int sourcePower(const World& w, int x, int y, int z) {
     if (isWire(n)) return intProp(w, x, y, z, "power");
     if (n == "redstone_torch" || n == "redstone_wall_torch") return prop(w, x, y, z, "lit") ? 15 : 0;
     if (n == "redstone_block") return 15;
-    if (n == "lever" || isButton(n)) return prop(w, x, y, z, "powered") ? 15 : 0;
+    if (n == "lever" || n=="detector_rail" || isButton(n)) return prop(w, x, y, z, "powered") ? 15 : 0;
     if (isPlate(n)) {
         if (g_entityBlocks.find(&w) != g_entityBlocks.end() && g_entityBlocks.at(&w).count(key(x, y, z))) {
             const int p = intProp(w, x, y, z, "power");
@@ -204,7 +204,10 @@ void press(World& w, int x, int y, int z) {
     if (isButton(n)) g_timers[&w][key(x, y, z)] = n == "stone_button" ? 60 : 20;
 }
 
-void setEntityPresence(World& w, const std::vector<BlockPos>& positions) {
+void setEntityPresence(World& w, const std::vector<BlockPos>& positions, const std::vector<BlockPos>& carts) {
+    auto& detected=g_cartBlocks[&w];
+    detected.clear();
+    for (auto p : carts) detected.insert(key(p.x,p.y,p.z));
     auto& set = g_entityBlocks[&w];
     set.clear();
     for (const BlockPos& p : positions) set.insert(key(p.x, p.y, p.z));
@@ -345,7 +348,8 @@ void tick(World& w) {
         int p = 0;
         for (int f = 0; f < 6; ++f) p = std::max(p, sourcePower(w, wx + dx[f], y + dy[f], wz + dz[f]));
         const bool on = p > 0;
-        if (n == "redstone_lamp") setProp(w, wx, y, wz, "lit", on ? "true" : "false");
+        if (n=="detector_rail") setProp(w,wx,y,wz,"powered",g_cartBlocks[&w].count(k)?"true":"false");
+        else if (n == "redstone_lamp") setProp(w, wx, y, wz, "lit", on ? "true" : "false");
         else if (n == "iron_door") {
             setProp(w, wx, y, wz, "open", on ? "true" : "false");
             const BlockPos other = propertyOf(w.getBlock(wx, y, wz), "half") == "lower"
@@ -393,6 +397,7 @@ void forget(World& w) {
     g_positions.erase(&w);
     g_scanned.erase(&w);
     g_entityBlocks.erase(&w);
+    g_cartBlocks.erase(&w);
     g_comparatorPower.erase(&w);
     g_pendingValue.erase(&w);
     g_observerPending.erase(&w);

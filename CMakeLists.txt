@@ -39,7 +39,7 @@ add_executable(gen_preview tools/gen_preview.cpp
 target_include_directories(gen_preview PRIVATE src)
 
 # Non-graphical sanity tests (RNG parity, physics, meshing): ./selftest
-add_executable(selftest tests/selftest.cpp
+add_executable(selftest tests/selftest.cpp src/entity/TravelEntities.cpp
   src/entity/boss/EnderDragonEntity.cpp src/entity/boss/EndCrystalEntity.cpp
   src/world/World.cpp src/world/Chunk.hpp src/world/Block.cpp src/world/BlockModel.cpp src/world/Template.cpp src/world/Item.cpp src/world/BlockBehaviour.cpp src/world/Fluids.cpp src/world/Ticking.cpp src/world/Survival.cpp src/world/Crafting.cpp src/world/Redstone.cpp src/world/Farming.cpp src/world/Trading.cpp src/world/TileEntities.cpp src/world/Enchantments.cpp src/world/PotionTypes.cpp src/core/Nbt.cpp src/world/Biome.cpp
   src/world/gen/Noise.cpp src/world/gen/Layers.cpp src/world/gen/SurfaceBuilders.cpp src/world/gen/Carvers.cpp src/world/gen/OverworldGenerator.cpp src/world/gen/NetherGenerator.cpp src/world/gen/EndGenerator.cpp src/world/gen/Features.cpp src/world/gen/Structures.cpp src/world/gen/Jigsaw.cpp src/world/gen/Mineshaft.cpp src/world/gen/Stronghold.cpp src/world/gen/OceanMonument.cpp src/world/gen/Mansion.cpp src/world/gen/NetherFortress.cpp src/world/gen/EndCity.cpp src/entity/WorldHooks.cpp

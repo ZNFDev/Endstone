@@ -15,7 +15,7 @@ void onBlockChanged(World& w, int x, int y, int z, BlockId id);
 // Handles a scheduled block tick for a repeater / observer / piston at `pos`.
 void scheduledTick(World& w, BlockPos pos);
 // Positions currently occupied by entities (player, mobs, item entities) for pressure plates.
-void setEntityPresence(World& w, const std::vector<BlockPos>& positions);
+void setEntityPresence(World& w, const std::vector<BlockPos>& positions, const std::vector<BlockPos>& carts = {});
 // Drops the index and pending timers for a destroyed world.
 void forget(World& w);
 

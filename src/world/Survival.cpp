@@ -344,6 +344,7 @@ bool isArmor(ItemId id) { return armorSlotFor(id) >= 0; }
 
 int armorSlotFor(ItemId id) {
     const std::string n = itemInfo(id).name ? itemInfo(id).name : "";
+    if (n == "elytra") return 2;
     if (n.size() >= 6 && n.compare(n.size() - 6, 6, "helmet") == 0) return 3;
     if (n.size() >= 10 && n.compare(n.size() - 10, 10, "chestplate") == 0) return 2;
     if (n.size() >= 8 && n.compare(n.size() - 8, 8, "leggings") == 0) return 1;
@@ -354,7 +355,7 @@ int armorSlotFor(ItemId id) {
 int armorPoints(ItemId id) {
     const std::string n = itemInfo(id).name ? itemInfo(id).name : "";
     const int slot = armorSlotFor(id);
-    if (slot < 0) return 0;
+    if (slot < 0 || n=="elytra") return 0;
     // Slot order is boots, leggings, chestplate, helmet; values are Minecraft 1.14's ArmorMaterial defence points.
     if (n.rfind("diamond", 0) == 0) return slot == 2 ? 8 : slot == 1 ? 6 : 3;   // 3/6/8/3 = 20
     if (n.rfind("leather", 0) == 0) return slot == 2 ? 3 : slot == 1 ? 2 : 1;   // 1/2/3/1 = 7

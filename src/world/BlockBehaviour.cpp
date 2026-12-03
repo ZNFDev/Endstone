@@ -102,6 +102,13 @@ bool canSurvive(const World& w, BlockId state, BlockPos pos) {
     };
     const int facing = faceFromName(propertyOf(state, "facing"));
 
+    if (isA(b, "AbstractRailBlock")) {
+        if (!solidSide(w, below)) return false;
+        const auto shape = propertyOf(state,"shape");
+        for (int face : {FaceNorth,FaceSouth,FaceWest,FaceEast})
+            if (shape == std::string("ascending_")+kFaceNames[face]) return solidSide(w,offset(pos,face));
+        return true;
+    }
     if (isA(b, "DoublePlantBlock") || isA(b, "TallSeaGrassBlock")) {
         if (propertyOf(state, "half") == "upper") return nameOf(under) == n && propertyOf(under, "half") == "lower";
     }
@@ -206,6 +213,25 @@ std::string stairsShape(const World& w, BlockId s, BlockPos pos) {
 // the state a block takes given its current neighbours
 BlockId updatedShape(const World& w, BlockId s, BlockPos pos) {
     const BlockInfo& b = blockInfo(s);
+    if (isA(b,"AbstractRailBlock")) {
+        auto neighbor = [&](int face, int dy) {
+            BlockPos q=offset(pos,face); q.y+=dy;
+            return isA(blockInfo(get(w,q)),"AbstractRailBlock");
+        };
+        auto connected = [&](int face) { return neighbor(face,0) || neighbor(face,-1) || neighbor(face,1); };
+        bool n=connected(FaceNorth), e=connected(FaceEast), south=connected(FaceSouth), west=connected(FaceWest);
+        std::string shape=propertyOf(s,"shape")=="east_west" ? "east_west" : "north_south";
+        if (n || south) shape="north_south";
+        if ((e || west) && !n && !south) shape="east_west";
+        if (stateDesc(s).name=="rail" && n!=south && e!=west)
+            shape=std::string(n?"north_":"south_")+(e?"east":"west");
+        if (shape=="north_south" || shape=="east_west") {
+            const bool ns=shape=="north_south";
+            for (int face : {ns?FaceNorth:FaceWest,ns?FaceSouth:FaceEast})
+                if (neighbor(face,1) && solidSide(w,offset(pos,face))) shape=std::string("ascending_")+kFaceNames[face];
+        }
+        return withProperty(s,"shape",shape);
+    }
     if (isA(b, "FourWayBlock") || isA(b, "WallBlock")) {
         BlockId out = s;
         static const int dirs[4] = {FaceNorth, FaceEast, FaceSouth, FaceWest};
@@ -255,7 +281,14 @@ void updateAround(World& w, BlockPos start) {
     std::deque<BlockPos> queue;
     auto push = [&](BlockPos p) {
         queue.push_back(p);
-        for (int f = 0; f < 6; ++f) queue.push_back(offset(p, f));
+        for (int f = 0; f < 6; ++f) {
+            BlockPos q=offset(p,f);
+            queue.push_back(q);
+            if (f>=FaceNorth) for (int dy : {-1,1}) {
+                BlockPos diagonal{q.x,q.y+dy,q.z};
+                if (isA(blockInfo(get(w,diagonal)),"AbstractRailBlock")) queue.push_back(diagonal);
+            }
+        }
     };
     push(start);
     int budget = 4096;  // cascades (a sugar cane stack, a sand pillar) stay bounded
@@ -282,7 +315,7 @@ void updateAround(World& w, BlockPos start) {
         const BlockId shaped = updatedShape(w, s, p);
         if (shaped != s) {
             w.setBlock(p.x, p.y, p.z, shaped);
-            for (int f = 0; f < 6; ++f) queue.push_back(offset(p, f));
+            push(p);
         }
     }
 }
@@ -314,6 +347,7 @@ BlockId stateForPlacement(const World& w, int blockIndex, const Placement& pl) {
     const int player = playerFacing(c.yaw);
     const bool upperHalfClick = face == FaceDown || (face != FaceUp && c.hitY > 0.5f);
 
+    if (isA(b,"AbstractRailBlock") && (player==FaceEast || player==FaceWest)) s=withProperty(s,"shape","east_west");
     if (props.count("axis") && propertyOf(s, "axis") != "" && stateDesc(s).name != "nether_portal")
         s = withProperty(s, "axis", axisOf(face) == 0 ? "x" : axisOf(face) == 1 ? "y" : "z");
     if (props.count("facing")) {

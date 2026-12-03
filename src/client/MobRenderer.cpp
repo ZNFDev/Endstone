@@ -1,5 +1,6 @@
 // LivingRenderer + PigModel / CowModel / SheepModel (+ SheepWoolModel layer) / ChickenModel, drawn with rlgl.
 #include "client/MobRenderer.hpp"
+#include "client/ItemIcons.hpp"
 
 #include <algorithm>
 #include <array>
@@ -107,7 +108,7 @@ struct Drawer {
 
 std::map<std::string, Texture2D> g_tex;
 std::string g_root;
-Shader g_shader{}, gatewayShader{};
+Shader g_shader{}, gatewayShader{}, frameShader{};
 
 // RenderHelper / EntityRenderer use alphaFunc(GREATER, 0.1) for entity textures (enderman jaw, spider eyes, ...).
 // rlgl immediate mode has no alpha test, so discard in the fragment shader instead.
@@ -230,12 +231,14 @@ void unloadMobTextures() {
     g_shader = Shader{};
     if (gatewayShader.id) UnloadShader(gatewayShader);
     gatewayShader = Shader{};
+    if (frameShader.id) UnloadShader(frameShader);
+    frameShader = {};
     for (auto& [n, t] : g_tex) UnloadTexture(t);
     g_tex.clear();
 }
 
 namespace {
-void beginBossModel(const char *texture) {
+void beginBossModel(const char* texture) {
     const auto id = tex(texture).id;
     rlDrawRenderBatchActive();
     rlDisableBackfaceCulling();
@@ -253,6 +256,93 @@ void endBossModel() {
     rlEnableBackfaceCulling();
 }
 } // namespace
+
+void drawVehicle(Vector3 pos,float yaw,bool boat,const std::string& item,float stroke) {
+    Mat m=T(pos.x,pos.y+.1f,pos.z)*R((90-yaw)*DEG2RAD,1)*S(1,-1,1);
+    std::string texture=boat ? "boat/"+item.substr(0,item.size()-5) : "minecart";
+    beginBossModel(texture.c_str());
+    Drawer d{boat?128.f:64.f,boat?64.f:32.f,WHITE,{0,1,0},{.5f,-.7f,.5f}};
+    if (boat) {
+        d.box(m*R(kPi/2,0),{-14,-8,-1,28,16,3,0,0});
+        for (int side : {-1,1}) {
+            d.box(m*T(side*.91f,0,0)*R(kPi/2,1),{-8,-6,-1,16,6,2,0,side<0?19:27});
+            d.box(m*T(0,0,side*.55f),{-14,-6,-1,28,6,2,0,side<0?35:43});
+            Mat paddle=m*T(0,-.25f,side*.55f)*R(side*(.55f+.2f*std::sin(stroke)),0)*S(1,1,side);
+            d.box(paddle,{-1,0,-5,2,2,18,62,0});
+            d.box(paddle,{-1,-2,8,1,6,7,62,0});
+        }
+    } else {
+        d.box(m*R(kPi/2,0),{-10,-8,-1,20,16,2,0,10});
+        for (int side : {-1,1}) {
+            d.box(m*T(side*.56f,0,0)*R(kPi/2,1),{-8,-8,-1,16,8,2,0,0});
+            d.box(m*T(0,0,side*.44f),{-8,-8,-1,16,8,2,0,0});
+        }
+    }
+    endBossModel();
+}
+
+void drawItemFrame(Vector3 pos, int face, ItemId item, int rotation, Texture2D atlas) {
+    float yaw=face==FaceSouth?0:face==FaceWest?-90:face==FaceNorth?180:90;
+    Mat m=T(pos.x,pos.y+.25f,pos.z)*R(yaw*DEG2RAD,1);
+    // Composite both layers on the frame plane so the icon and backing share a depth value.
+    static const char* fragment = R"(#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform sampler2D iconTexture;
+uniform vec4 iconRegion;
+uniform vec4 iconTint;
+uniform vec2 iconRotation;
+out vec4 finalColor;
+void main() {
+    vec4 frame = texture(texture0, fragTexCoord);
+    vec2 p = (fragTexCoord - 0.5) * 1.5;
+    vec2 uv = vec2(dot(p, vec2(iconRotation.x, iconRotation.y)),
+                   dot(p, vec2(-iconRotation.y, iconRotation.x))) + 0.5;
+    if (iconTint.a > 0.0 && all(greaterThanEqual(uv, vec2(0))) && all(lessThanEqual(uv, vec2(1)))) {
+        vec4 icon = texture(iconTexture, iconRegion.xy + uv * iconRegion.zw) * iconTint;
+        frame.rgb = mix(frame.rgb, icon.rgb, icon.a);
+    }
+    finalColor = frame;
+}
+)";
+    if (!frameShader.id) frameShader = LoadShaderFromMemory(kMobVs, fragment);
+    auto backing = tex("../block/item_frame");
+    Texture2D icon{};
+    Rectangle src{};
+    Color tint{};
+    bool premultiplied = false;
+    const bool filled = item && icons::source(atlas, item, icon, src, tint, premultiplied);
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    BeginShaderMode(frameShader);
+    if (filled) {
+        const float region[] = {src.x/icon.width, (src.y + (src.height<0 ? -src.height : 0))/icon.height,
+                                src.width/icon.width, src.height/icon.height};
+        const float angle = rotation*kPi/4;
+        const float turn[] = {std::cos(angle),std::sin(angle)};
+        SetShaderValueTexture(frameShader, GetShaderLocation(frameShader,"iconTexture"), icon);
+        SetShaderValue(frameShader,GetShaderLocation(frameShader,"iconRegion"),region,SHADER_UNIFORM_VEC4);
+        SetShaderValue(frameShader,GetShaderLocation(frameShader,"iconRotation"),turn,SHADER_UNIFORM_VEC2);
+    }
+    const float color[] = {tint.r/255.f,tint.g/255.f,tint.b/255.f,filled ? 1.f : 0.f};
+    SetShaderValue(frameShader,GetShaderLocation(frameShader,"iconTint"),color,SHADER_UNIFORM_VEC4);
+    rlSetTexture(backing.id);
+    rlBegin(RL_QUADS);
+    for (const auto& c : std::array<V3,4>{{{-1,-1,0},{1,-1,0},{1,1,0},{-1,1,0}}}) {
+        auto v = m.point({c[0]*.375f,c[1]*.375f,0});
+        rlTexCoord2f((c[0]+1)*.5f,(1-c[1])*.5f);
+        rlVertex3f(v[0],v[1],v[2]);
+    }
+    endBossModel();
+}
+
+void drawShulkerBullet(Vector3 pos,float age) {
+    beginBossModel("shulker/spark");
+    Drawer d{64,32,WHITE,{0,1,0},{.5f,-.7f,.5f}};
+    Mat m=T(pos.x,pos.y+.15f,pos.z)*R(age*.12f,1)*R(age*.09f,2);
+    for (int axis=0;axis<3;++axis) d.box(m*R(kPi/2,axis),{-1,-4,-1,2,8,2,0,0});
+    endBossModel();
+}
 
 void drawDragon(Vector3 pos, float yaw, float age) {
     const Mat body = T(pos.x, pos.y + 2, pos.z) * R(yaw * DEG2RAD, 1) * S(1.4f, -1.4f, -1.4f);
@@ -919,6 +1009,12 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
             }
             break;
         }
+        case MobType::Shulker:
+            texture="shulker/shulker"; texH=64;
+            parts.push_back({{{-8,-8,-8,16,8,16,0,28}},{0,24,0}});
+            parts.push_back({{{-8,-16,-8,16,12,16,0,0}},{0,24-12*m.squish,0},{0,m.squish*.22f,0}});
+            parts.push_back({{{-3,0,-3,6,6,6,0,52}},{0,12,0}});
+            break;
         case MobType::Blaze: {  // BlazeModel: a head with three orbiting hoops of four rods each (12 rods, uv 0,16)
             texture = "blaze";
             parts.push_back({{{-4, -4, -4, 8, 8, 8, 0, 0}}, {0, 24, 0}, {headPitch, headYaw, 0}});
@@ -1118,7 +1214,9 @@ void drawPlayer(const float root[12], const PlayerPose& p, float brightness, boo
     Mat M;
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 4; ++j) M.m[i][j] = root[i * 4 + j];
-    M = M * R((180.0f - p.bodyYaw) * kPi / 180.0f, 1) * S(-1, -1, 1) * S(0.9375f, 0.9375f, 0.9375f) * T(0, -1.501f, 0);
+    M = M * R((180.0f - p.bodyYaw) * kPi / 180.0f, 1);
+    if (p.gliding) M=M*T(0,.55f,.7f)*R(-(80+p.pitch)*DEG2RAD,0);
+    M = M * S(-1, -1, 1) * S(0.9375f, 0.9375f, 0.9375f) * T(0, -1.501f, 0);
     const float hy = (p.headYaw - p.bodyYaw) * kPi / 180.0f, hp = p.pitch * kPi / 180.0f;
     const float sw = p.swing, a = p.swingAmount;
     // BipedModel.setRotationAngles
@@ -1156,6 +1254,16 @@ void drawPlayer(const float root[12], const PlayerPose& p, float brightness, boo
     for (const Part& part : base) d.part(M, part);
     for (const Part& part : over) d.part(M, part);
     rlEnd();
+    if (p.elytra) {
+        rlSetTexture(tex("elytra").id);
+        rlBegin(RL_QUADS);
+        Drawer wing{64,32,{b,b,b,255},L0,L1};
+        for (int side : {-1,1}) {
+            Mat shoulder=M*T(side*.28f,0,.16f)*S(float(side),1,1)*R(p.gliding?-.96f:-.22f,2)*R(.15f,0);
+            wing.box(shoulder,{0,0,0,10,20,2,22,0});
+        }
+        rlEnd();
+    }
     rlSetTexture(0);
     rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();

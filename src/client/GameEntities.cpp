@@ -6,6 +6,8 @@
 #include "entity/boss/EnderDragonEntity.hpp"
 #include "entity/boss/EndCrystalEntity.hpp"
 #include "client/Game.hpp"
+#include "entity/TravelEntities.hpp"
+#include "entity/monster/ShulkerEntity.hpp"
 #include "client/MobRenderer.hpp"
 #include "entity/projectile/EvokerFangsEntity.hpp"
 #include "entity/GenericMobEntity.hpp"
@@ -137,6 +139,10 @@ void Game::convertMobs(size_t from) {
 
 bool Game::interactEntity() {
     if (targetEntity_ < 0 || targetEntity_ >= static_cast<int>(entities_.size())) return false;
+    if (auto* v = dynamic_cast<entity::VehicleEntity*>(entities_[targetEntity_].get())) {
+        if (!v->removed && !dead_) { ridingId_ = v->getEntityId(); player_.flying = player_.gliding = false; }
+        return true;
+    }
     if (dynamic_cast<entity::VillagerEntity*>(entities_[static_cast<size_t>(targetEntity_)].get()) ||
         (dynamic_cast<const entity::GenericMobEntity*>(entities_[static_cast<size_t>(targetEntity_)].get()) &&
          static_cast<const entity::GenericMobEntity*>(entities_[static_cast<size_t>(targetEntity_)].get())->mobType() == entity::MobType::Villager))
@@ -215,6 +221,7 @@ bool Game::spawnHostile(MobType type, double x, double y, double z, float yaw) {
         }
         case MobType::ZombiePigman: e = entity::spawn<entity::ZombiePigmanEntity>(world_); break;
         case MobType::Ghast: e = entity::spawn<entity::GhastEntity>(world_); break;
+        case MobType::Shulker: e = entity::spawn<entity::ShulkerEntity>(world_); break;
         case MobType::Blaze: e = entity::spawn<entity::BlazeEntity>(world_); break;
         default: return spawnGenericMob(type, x, y, z, yaw, world_, entities_);
     }
@@ -225,6 +232,7 @@ bool Game::spawnHostile(MobType type, double x, double y, double z, float yaw) {
 }
 
 void Game::tickEntities() {
+    spawnCityMarkers();
     if (!playerProxy_) return;
     playerProxy_->creative = creative_;
     playerProxy_->syncFrom(player_.x, player_.y, player_.z, player_.onGround, player_.yaw, player_.pitch);
@@ -238,8 +246,12 @@ void Game::tickEntities() {
     for (size_t i = 0; i < n; ++i) {
         Entity& e = *entities_[i];
         if (e.removed) continue;
-        if (dimension_ != Dimension::End && !world_->getChunk(math::floorInt(e.posX) >> 4, math::floorInt(e.posZ) >> 4)) continue;  // frozen while unloaded
+        if (!world_->getChunk(math::floorInt(e.posX) >> 4, math::floorInt(e.posZ) >> 4) &&
+            !(dimension_ == Dimension::End && (e.getType().name == "ender_dragon" || e.getType().name == "end_crystal"))) continue;
         e.tick();
+        if (e.getEntityId()==ridingId_ && !e.removed) {
+            player_.x=e.posX; player_.y=e.posY+e.getHeight()*.75; player_.z=e.posZ;
+        }
         if (e.isLivingEntity() && !creative_ && !dead_ && e.getBoundingBox().intersects(playerProxy_->getBoundingBox())) e.onCollideWithPlayer(*playerProxy_);
     }
     for (auto& up : entities_) {  // loot when something was killed (not when it despawned or blew up)
@@ -264,6 +276,7 @@ static entity::Mob viewOf(const Entity& e, float alpha) {
     entity::Mob m;
     const std::string& n = e.getType().name;
     if (!Game::mobTypeByName(n, m.type)) m.type = MobType::Chicken;
+    if (const auto* sh=dynamic_cast<const entity::ShulkerEntity*>(&e)) m.squish=sh->peek;
     m.onGround = e.onGround;
     if (const auto* a = dynamic_cast<const entity::AgeableEntity*>(&e)) m.child = a->isChild();
     m.inWater = e.isInWater();
@@ -305,6 +318,15 @@ void Game::drawEntities(float alpha) {
         const Vector3 pos{float(e.prevPosX + (e.posX - e.prevPosX) * alpha),
                           float(e.prevPosY + (e.posY - e.prevPosY) * alpha),
                           float(e.prevPosZ + (e.posZ - e.prevPosZ) * alpha)};
+        if (const auto* v=dynamic_cast<const entity::VehicleEntity*>(&e)) {
+            drawVehicle(pos,v->rotationYaw,v->boat,itemInfo(v->item).name,v->forward?(e.ticksExisted+alpha)*.3f:0);
+            continue;
+        }
+        if (const auto* f=dynamic_cast<const entity::ItemFrameEntity*>(&e)) {
+            drawItemFrame(pos, f->face, f->held.id, f->itemRotation, atlas_->texture());
+            continue;
+        }
+        if (e.getType().name=="shulker_bullet") { drawShulkerBullet(pos,e.ticksExisted+alpha); continue; }
         if (const auto* dragon = dynamic_cast<const entity::EnderDragonEntity*>(&e)) {
             drawDragon(pos, dragon->rotationYaw, dragon->ticksExisted + alpha);
             for (const auto& candidate : entities_) {
@@ -334,6 +356,7 @@ void Game::drawEntities(float alpha) {
             drawArrow(x, y, z, e.prevRotationYaw + (e.rotationYaw - e.prevRotationYaw) * alpha, e.prevRotationPitch + (e.rotationPitch - e.prevRotationPitch) * alpha, light);
             continue;
         }
+        if (!e.isLivingEntity()) continue;
         const entity::Mob m = viewOf(e, alpha);
         drawMob(m, alpha, light);
     }

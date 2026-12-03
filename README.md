@@ -234,8 +234,8 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
   generation with blaze spawners and nether wart rooms, nether wart growth on soul sand, bed explosions outside the
   overworld and soul sand's 0.4x horizontal motion damping. The End is reachable: vanilla density/biome terrain,
   obsidian spikes with guarded iron-bar cages, the exit podium, 12-eyed frame activation and two-way travel with an
-  obsidian arrival platform. Defeating the dragon opens the exit and a gateway to the outer islands. Bastions, end cities,
-  raids, boats/minecarts, most remaining passive mobs (cat, snow golem, wandering trader, parrot, fox, bee...),
+  obsidian arrival platform. Defeating the dragon opens the exit and a gateway to the outer islands, where End cities and ships generate.
+  Raids, several remaining passive mobs (cat, snow golem, wandering trader, parrot, fox...),
   commands, advancements and statistics are still missing.
 - No multiplayer/networking. World saving is single-player and stores player edits rather than whole chunks.
 - Pack JSON models (`blockstates/` + `models/`: parents, texture variables, element/face uv, uv rotation, element
@@ -280,6 +280,13 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
   EndMidlands/EndHighlands starts with surface y ≥ 60, recursive template assembly (house tower / tower / bridge /
   fat tower / ship) from `structures/end_city/*.nbt`, and `chests/end_city_treasure` on every End chest first open.
   Selftest covers the grid, start bounds, purpur assembly and loot; QA flag `--test-endcity`, shot `end_city.png`.
-  Shulker (Sentry) and Elytra item-frame markers are deferred — see KNOWN_ISSUES.
-- **Next phases**: bastions, shulkers/elytra markers, transportation (boats/minecarts/rails),
-  multiplayer, performance/polish.
+- **Phase 6c-4** populates End city sentry markers with shulkers. Their homing bullets inflict Levitation.
+  Punch the frame in an End ship to release its Elytra. Equip it in the chest slot, press jump while falling,
+  then steer with the camera. Diving builds speed and pitching up trades speed for height.
+- Place a minecart on rails or a boat on water and right-click to board. Use forward/back to drive,
+  left/right to steer a boat, and sneak or jump to dismount. Ordinary rails connect across corners and slopes.
+  Powered rails accelerate moving carts, detector rails sense them, and powered activator rails eject the rider.
+- Save v12 records which city markers have already spawned, frame contents, sentry health, vehicles and the
+  player's mount. A looted ship stays looted after reloading or travelling between dimensions.
+- Termux screenshots show the [ship treasure room](screenshots/end_ship_elytra.png),
+  [Elytra flight](screenshots/elytra_glide.png) and [rail and boat course](screenshots/rail_and_boat.png).

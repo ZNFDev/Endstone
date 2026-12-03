@@ -12,6 +12,8 @@
 
 #include "core/SaveStream.hpp"
 #include "entity/LivingEntity.hpp"
+#include "entity/TravelEntities.hpp"
+#include "entity/monster/ShulkerEntity.hpp"
 #include "entity/passive/VillagerEntity.hpp"
 
 namespace mc::client {
@@ -22,7 +24,7 @@ using saveio::Reader;
 using saveio::Writer;
 
 constexpr char kMagic[8] = {'M', 'C', 'P', 'P', 'W', 'L', 'D', '1'};
-constexpr uint32_t kVersion = 11;
+constexpr uint32_t kVersion = 12;
 
 void writeItem(Writer& w, const ItemStack& s) {
     w.u16(s.id); w.i32(s.count); w.i32(s.damage);
@@ -267,6 +269,29 @@ bool Game::saveWorld(const std::string& path) {
     }
     w.u16(endCrystalMask_);
     w.i32(endDeathTicks_);
+    spawnCityMarkers();
+    w.u32(static_cast<uint32_t>(spawnedCityMarkers_.size()));
+    for (const auto& pos : spawnedCityMarkers_) for (int coordinate : pos) w.i32(coordinate);
+    for (int di=0; di<3; ++di) {
+        const auto& list = di==static_cast<int>(dimension_) ? entities_ : parkedEntities_[di];
+        auto persistent = [](const auto& e) {
+            return !e->removed && e->isAlive() && (dynamic_cast<entity::VehicleEntity*>(e.get()) ||
+                   dynamic_cast<entity::ItemFrameEntity*>(e.get()) || dynamic_cast<entity::ShulkerEntity*>(e.get()));
+        };
+        w.u32(static_cast<uint32_t>(std::count_if(list.begin(),list.end(),persistent)));
+        for (const auto& e : list) {
+            if (!persistent(e)) continue;
+            w.str(e->getType().name);
+            w.f64(e->posX); w.f64(e->posY); w.f64(e->posZ); w.f32(e->rotationYaw);
+            if (auto* v=dynamic_cast<entity::VehicleEntity*>(e.get())) {
+                w.u16(v->item); w.boolean(v->getEntityId()==ridingId_);
+                auto motion=v->getMotion(); w.f64(motion.x); w.f64(motion.y); w.f64(motion.z);
+            } else if (auto* f=dynamic_cast<entity::ItemFrameEntity*>(e.get())) {
+                w.u8(f->face); w.u8(f->itemRotation); writeItem(w,f->held);
+            } else w.f32(static_cast<entity::ShulkerEntity&>(*e).getHealth());
+        }
+    }
+    w.boolean(player_.gliding);
     return w.writeFile(path);
 }
 
@@ -488,6 +513,45 @@ bool Game::loadWorld(const std::string& path) {
         endGatewayIndex_ = endDeathTicks_ = 0;
         endGateways_.clear();
     }
+    if (!r.good()) return false;
+    ridingId_ = -1;
+    spawnedCityMarkers_.clear();
+    for (auto& list : parkedEntities_) list.clear();
+    if (version >= 12) {
+        const auto markerCount=r.u32();
+        if (markerCount>(r.size-r.pos)/12) return false;
+        for (uint32_t i=0;i<markerCount;++i) spawnedCityMarkers_.insert({r.i32(),r.i32(),r.i32()});
+        for (int di=0;di<3;++di) {
+            auto& list=di==static_cast<int>(savedDimension) ? entities_ : parkedEntities_[di];
+            World* owner=worldFor(static_cast<Dimension>(di),true);
+            const auto count=r.u32();
+            for (uint32_t i=0;i<count;++i) {
+                const auto name=r.str();
+                const double x=r.f64(), y=r.f64(), z=r.f64(); const float yaw=r.f32();
+                std::unique_ptr<entity::Entity> e;
+                if (name=="minecart" || name=="boat") {
+                    const ItemId item=r.u16();
+                    if (item>=itemCount()) return false;
+                    auto v=std::make_unique<entity::VehicleEntity>(owner,name=="boat",item);
+                    if (r.boolean() && di==static_cast<int>(savedDimension)) ridingId_=v->getEntityId();
+                    const double vx=r.f64(), vy=r.f64(), vz=r.f64(); v->setMotion(vx,vy,vz);
+                    e=std::move(v);
+                } else if (name=="item_frame") {
+                    auto f=std::make_unique<entity::ItemFrameEntity>(owner);
+                    f->face=r.u8(); f->itemRotation=r.u8(); f->held=readItem(r);
+                    if (f->face<FaceNorth || f->face>FaceEast || f->held.id>=itemCount() || f->itemRotation>7) return false;
+                    e=std::move(f);
+                } else if (name=="shulker") {
+                    auto sh=entity::spawn<entity::ShulkerEntity>(owner);
+                    sh->setHealth(r.f32()); e=std::move(sh);
+                } else return false;
+                if (!r.good()) return false;
+                e->setLocationAndAngles(x,y,z,yaw,0);
+                list.push_back(std::move(e));
+            }
+        }
+    }
+    player_.gliding=version>=12 && r.boolean();
     if (!r.good()) return false;
     dimension_ = savedDimension;
     pendingDragonDeath_ = false;

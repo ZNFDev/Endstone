@@ -19,6 +19,7 @@ Aabb Player::boundingBox() const {
 }
 
 void Player::teleport(double nx, double ny, double nz) {
+    gliding = false;
     x = prevX = nx; y = prevY = ny; z = prevZ = nz;
     vx = vy = vz = 0;
 }
@@ -150,6 +151,7 @@ void Player::moveRelative(float friction, float strafe, float forward) {
 void Player::travel(const World& world, float strafe, float forward) {
     inWater = !flying && inLiquid(world, boundingBox());
     if (inWater) {
+        gliding = false;
         moveRelative(0.02f, strafe, forward);
         move(world, vx, vy, vz);
         const double f = sprinting ? 0.9 : 0.8;
@@ -162,6 +164,25 @@ void Player::travel(const World& world, float strafe, float forward) {
         return;
     }
 
+    if (gliding) {
+        const double heading = yaw * math::kDegToRad, tilt = pitch * math::kDegToRad;
+        const double dx = -std::sin(heading), dz = std::cos(heading);
+        const double horizontal = std::hypot(vx, vz), lift = std::cos(tilt) * std::cos(tilt);
+        vy += -0.08 + 0.06 * lift;
+        if (vy < 0) {
+            const double forwardLift = -vy * 0.1 * lift;
+            vy += forwardLift; vx += dx * forwardLift; vz += dz * forwardLift;
+        }
+        if (tilt < 0) {
+            const double climb = horizontal * -std::sin(tilt) * 0.04;
+            vy += climb * 3.2; vx -= dx * climb; vz -= dz * climb;
+        }
+        vx = (vx + (dx * horizontal - vx) * 0.1) * 0.99;
+        vz = (vz + (dz * horizontal - vz) * 0.1) * 0.99;
+        vy *= 0.98;
+        move(world, vx, vy, vz);
+        return;
+    }
     float slipperiness = 0.6f;
     if (onGround && world.getBlock(math::floorInt(x), math::floorInt(boundingBox().minY - 1.0), math::floorInt(z)) == BlockId::Ice)
         slipperiness = 0.98f;
@@ -180,6 +201,7 @@ void Player::tick(const World& world, const PlayerInput& in) {
     prevX = x; prevY = y; prevZ = z;
     if (!world.getChunk(math::floorInt(x) >> 4, math::floorInt(z) >> 4)) return;  // wait for terrain
 
+    gliding = hasElytra && !onGround && !flying && !inWater && (gliding || (in.jump && vy < 0));
     sneaking = in.sneak;
     float forward = in.forward, strafe = in.strafe;
     if (sneaking) { forward *= 0.3f; strafe *= 0.3f; }

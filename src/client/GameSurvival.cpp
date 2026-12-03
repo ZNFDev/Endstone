@@ -224,7 +224,7 @@ void Game::survivalTick(bool wasOnGround, double prevY) {
     const bool eyesInWater = fluidState(eye).type == FluidType::Water;
 
     // fall damage (LivingEntity.fall): ceil(distance - 3) on landing; water and flight reset it
-    if (player_.inWater || player_.flying || lava) fallDistance_ = 0;
+    if (player_.inWater || player_.flying || player_.gliding || ridingId_ >= 0 || lava) fallDistance_ = 0;
     else if (player_.y < prevY) fallDistance_ += static_cast<float>(prevY - player_.y);
     if (player_.onGround && !wasOnGround) {
         const int dmg = static_cast<int>(std::ceil(fallDistance_ - 3.0f));

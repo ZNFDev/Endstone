@@ -41,8 +41,23 @@ Fixed in phase 6c-3 (End cities):
   loot emptiness probe, so structure chests never filled.
 - QA: `--test-endcity` (camera to nearest built start), selftest grid/bounds/purpur/chest/loot checks,
   `screenshots/end_city.png`.
-- Deferred: Sentry (shulker) and Elytra item-frame data markers need entity spawn plumbing; ship item entities
-  are not dropped. Structure generates fully; those markers are no-ops.
+
+### Phase 6c-4 on Termux
+
+Seed 12345 has an Elytra frame at approximately (−7621, 110, −5883) inside an End ship. Load a fresh
+world on display 7 to inspect the generated ship room with the stock resource pack.
+
+```sh
+DISPLAY=:7 LIBGL_ALWAYS_SOFTWARE=1 timeout 90 ./build/minecraft --assets minecraftassets \
+  --seed 12345 --world qa_ship_64 --test-endcity --fly --distance 8 --spawn -7621 -5888 \
+  --y 109 --yaw 0 --pitch 5 --frames 30 --screenshot ship.png
+```
+
+Termux gameplay checks covered collecting and equipping the ship's Elytra, gliding, boarding and
+steering both vehicles, dismounting, loading a mounted save, and revisiting the looted ship.
+Shulkers stay attached at their marker and bullets steer directly toward visible players.
+Vanilla shulker teleportation, firework boosts, powered-rail signal relay, redstone junction switching
+and specialized minecart payloads remain open.
 
 Termux QA used seed 12345, software GL on display 7 and creative flight at render distance 8. The first pair linked
 (96, 75, 0) to (1004, 52, 200). Reloading at death tick 190 completed the first payout at tick 200.
@@ -69,9 +84,9 @@ Known remaining gaps:
 - Villager schedules and gossip are simplified (no full memory/sensor system); raids are not ported.
 - Iron golem model proportions are approximate (`qa_iron_golem.png`).
 - Thrown potion entity has no visual model; lingering clouds are not rendered.
-- The Nether has its mobs, fortresses and farming, but bastions and the remaining vanilla nether decoration
+- The Nether has its mobs, fortresses and farming, but some Nether decoration
   details (e.g. fortress chest loot tables) are incomplete; portals still simplify vanilla's placement/eligibility
-  rules. Boats, minecarts, multiplayer, commands, advancements and statistics remain open.
+  rules. Multiplayer, commands, advancements and statistics remain open.
 
 Environment notes: build with CMake + raylib 5.5 (FETCHCONTENT_SOURCE_DIR_RAYLIB), run the selftest from minecraftassets/ (cd minecraftassets && ../build/selftest).
 

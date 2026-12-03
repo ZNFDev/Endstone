@@ -22,7 +22,7 @@ enum class MobType : uint8_t {
     Wolf, Ocelot, Horse, Donkey, Mule, Llama, Panda, PolarBear, Dolphin, Turtle, Pufferfish, TropicalFish,
     CaveSpider, ZombieVillager, Silverfish, Endermite, Guardian, Phantom, Ravager, MagmaCube, Villager, IronGolem,
     // phase 6b: the Nether
-    ZombiePigman, Ghast, Blaze,
+    ZombiePigman, Ghast, Blaze, Shulker,
     MobTypeCount
 };
 

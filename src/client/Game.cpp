@@ -84,7 +84,7 @@ bool Game::mobTypeByName(const std::string& n, entity::MobType& out) {
         {"endermite", entity::MobType::Endermite}, {"guardian", entity::MobType::Guardian}, {"phantom", entity::MobType::Phantom},
         {"ravager", entity::MobType::Ravager}, {"magma_cube", entity::MobType::MagmaCube}, {"villager", entity::MobType::Villager},
         {"iron_golem", entity::MobType::IronGolem},
-        {"zombie_pigman", entity::MobType::ZombiePigman}, {"ghast", entity::MobType::Ghast}, {"blaze", entity::MobType::Blaze},
+        {"zombie_pigman", entity::MobType::ZombiePigman}, {"ghast", entity::MobType::Ghast}, {"blaze", entity::MobType::Blaze}, {"shulker", entity::MobType::Shulker},
     };
     for (const auto& [name, type] : kNames)
         if (n == name) { out = type; return true; }
@@ -154,6 +154,7 @@ void Game::drawInventoryPlayer() {
     const Vector2 m = GetMousePosition();
     const float mx = (panelX + 51.0f * s - m.x) / s, my = (panelY + 75.0f * s - 50.0f * s - m.y) / s;
     PlayerPose pose;
+    pose.elytra=armor_[2].id==findItem("elytra"); pose.gliding=player_.gliding;
     pose.bodyYaw = -std::atan(mx / 40.0f) * 20.0f;
     pose.headYaw = -std::atan(mx / 40.0f) * 40.0f;
     pose.pitch = -std::atan(my / 40.0f) * 20.0f;
@@ -196,6 +197,9 @@ void Game::startWorld() {
     endDeathTicks_ = endGatewayIndex_ = xp_ = xpLevel_ = 0;
     endCrystalMask_ = 1023;
     endGateways_.clear();
+    ridingId_ = -1;
+    spawnedCityMarkers_.clear();
+    for (auto& list : parkedEntities_) list.clear();
     dimension_ = savedDimension;
     for (int i = 0; i < 3; ++i)
         dimensionWorlds_[i] = std::make_unique<World>(cfg_.seed, static_cast<Dimension>(i));
@@ -421,7 +425,15 @@ void Game::tick() {
     const bool wasOnGround = player_.onGround;
     const double prevY = player_.y;
     if (dead_) in = {};
-    player_.tick(*world_, in);
+    const auto& chest = armor_[2];
+    player_.hasElytra = !chest.empty() && chest.id == findItem("elytra") && chest.damage + 1 < itemInfo(chest.id).maxDamage;
+    if (playerProxy_ && playerProxy_->isPotionActive(potion::Effects::LEVITATION) && !player_.flying) {
+        player_.hasElytra=false;
+        player_.vy += (.12-player_.vy)*.5;
+        fallDistance_=0;
+    }
+    if (!tickRiding(in)) player_.tick(*world_, in);
+    if (player_.gliding && !creative_ && time_ % 20 == 0) ++armor_[2].damage;
     tickPortal();
     {   // LivingEntity limb swing, body yaw following the head, and PlayerEntity camera bob
         const double dx = player_.x - player_.prevX, dz = player_.z - player_.prevZ, d = std::sqrt(dx * dx + dz * dz);
@@ -469,14 +481,15 @@ void Game::tick() {
     if (mouseCaptured_ && !inventoryOpen_ && settings_.down("key.attack")) startSwing();
     if (mouseCaptured_ && !inventoryOpen_) {
         if (settings_.down("key.attack") && breakCooldown_ == 0 && targetMob_ < 0 && targetEntity_ < 0) { breakBlock(); breakCooldown_ = 5; }
-        if (settings_.down("key.use") && placeCooldown_ == 0 && useTicks_ == 0) {
+        if (settings_.down("key.use") && placeCooldown_ == 0 && useTicks_ == 0 &&
+            ((targetEntity_ < 0 && targetMob_ < 0) || inv_[selected_].id == findItem("bow"))) {
             placeBlock();
         }
     }
     survivalTick(dimensionSwitched_ ? true : wasOnGround, dimensionSwitched_ ? player_.y : prevY);
     dimensionSwitched_ = false;
     particles::tick(kTickSeconds);
-    if (dimension_ != Dimension::Nether) tickDrops();
+    tickDrops();
     tickTileEntities();
     tickMobs();
     if (world_) {  // pressure plates read the positions of the player, mobs and item entities
@@ -484,7 +497,13 @@ void Game::tick() {
         occupied.push_back({math::floorInt(player_.x), math::floorInt(player_.y), math::floorInt(player_.z)});
         for (const auto& m : mobs_) occupied.push_back({math::floorInt(m.x), math::floorInt(m.y), math::floorInt(m.z)});
         for (const auto& d : drops_) occupied.push_back({math::floorInt(d.x), math::floorInt(d.y), math::floorInt(d.z)});
-        mc::redstone::setEntityPresence(*world_, occupied);
+        std::vector<BlockPos> carts;
+        for (auto& e : entities_) if (!e->removed && e->getType().name=="minecart") {
+            BlockPos p{math::floorInt(e->posX),math::floorInt(e->posY),math::floorInt(e->posZ)};
+            if (!isA(blockInfo(world_->getBlock(p.x, p.y, p.z)), "AbstractRailBlock")) --p.y;
+            carts.push_back(p);
+        }
+        mc::redstone::setEntityPresence(*world_, occupied, carts);
     }
 }
 
@@ -496,7 +515,7 @@ void Game::breakBlock() {
 
 void Game::placeBlock() {
     placeCooldown_ = 4;
-    if (itemInfo(inv_[selected_].id).name == "bow") {
+    if (inv_[selected_].id == findItem("bow")) {
         double dir[3];
         lookVector(player_.yaw, player_.pitch, dir);
         const double ex = player_.x, ey = player_.y + player_.eyeHeight() - 0.1, ez = player_.z;
@@ -508,6 +527,11 @@ void Game::placeBlock() {
         placeCooldown_ = 20;  // bow pull / shot delay
         return;
     }
+    if (inv_[selected_].id == findItem("elytra") && armor_[2].empty()) {
+        std::swap(inv_[selected_], armor_[2]);
+        return;
+    }
+    if (useTravelItem(target_)) return;
     if (!target_.hit) return;
     sound::play("place", 0.7f, 0.9f + static_cast<float>(std::rand() % 10) / 50.0f);
     UseContext c;
@@ -790,7 +814,7 @@ void Game::handleInput(float dt) {
             startSwing();
         }
         if (settings_.pressed("key.use") && placeCooldown_ == 0) {
-            if (itemInfo(inv_[selected_].id).name != "bow" && interactMob()) placeCooldown_ = 4;
+            if (inv_[selected_].id != findItem("bow") && interactMob()) placeCooldown_ = 4;
             else { placeBlock(); if (target_.hit) startSwing(); }
         }
         if (settings_.pressed("key.pickItem")) pickBlock();
@@ -876,14 +900,13 @@ void Game::drawFrame(float alpha) {
         DrawCubeWiresV({b.x + 0.5f, b.y + 0.5f, b.z + 0.5f}, {1.004f, 1.004f, 1.004f}, {0, 0, 0, 200});
     }
     drawBreakOverlay();
-    if (dimension_ != Dimension::Nether) {
-        drawDrops(alpha);
-        drawMobs(alpha);
-    }
+    drawDrops(alpha);
+    drawMobs(alpha);
     particles::draw(camera_, alpha);
     if (settings_.thirdPerson != 0 && !dead_) {
         const float root[12] = {1, 0, 0, static_cast<float>(px), 0, 1, 0, static_cast<float>(py - player_.eyeHeight()), 0, 0, 1, static_cast<float>(pz)};
         PlayerPose pose;
+    pose.elytra=armor_[2].id==findItem("elytra"); pose.gliding=player_.gliding;
         pose.bodyYaw = prevBodyYaw_ + (bodyYaw_ - prevBodyYaw_) * alpha;
         pose.headYaw = player_.yaw;
         pose.pitch = player_.pitch;

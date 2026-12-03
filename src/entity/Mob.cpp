@@ -187,7 +187,7 @@ bool isMonster(MobType t) {
         case MobType::Pillager: case MobType::Evoker: case MobType::Vex: case MobType::Illusioner:
         case MobType::CaveSpider: case MobType::ZombieVillager: case MobType::Silverfish: case MobType::Endermite:
         case MobType::Guardian: case MobType::Phantom: case MobType::Ravager: case MobType::MagmaCube:
-        case MobType::ZombiePigman: case MobType::Ghast: case MobType::Blaze:
+        case MobType::ZombiePigman: case MobType::Ghast: case MobType::Blaze: case MobType::Shulker:
             return true;
         default: return false;
     }
@@ -251,6 +251,7 @@ const MobInfo& mobInfo(MobType t) {
         {"zombie_pigman", 0.6f, 1.95f, 20, 0.23f, 1.0f},
         {"ghast", 4.0f, 4.0f, 10, 0.1f, 1.0f},
         {"blaze", 0.6f, 1.8f, 20, 0.23f, 1.0f},
+        {"shulker", 1, 1, 30, 0, 16},
     };
     return kInfo[static_cast<int>(t)];
 }

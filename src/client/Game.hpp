@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <set>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -163,6 +164,14 @@ private:
     int targetEntity_ = -1;
     void setupEntities();
     void tickEntities();
+    void spawnCityMarkers();
+    void parkTravelEntities();
+    bool useTravelItem(const struct RayHit& hit);
+    bool tickRiding(const entity::PlayerInput& input);
+    int ridingId_ = -1;
+    std::set<std::array<int, 3>> spawnedCityMarkers_;
+    std::array<std::vector<std::unique_ptr<entity::Entity>>, 3> parkedEntities_;
+
     void drawEntities(float alpha);
     bool spawnHostile(entity::MobType type, double x, double y, double z, float yaw);
     void tickSpawners();  // MonsterSpawnerLogic for dungeon / mineshaft / fortress spawners

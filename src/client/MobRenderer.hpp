@@ -10,6 +10,9 @@ namespace mc::client {
 void loadMobTextures(const std::string& assetsRoot);
 void unloadMobTextures();
 // Draws a mob inside BeginMode3D; `brightness` 0..1 from the light where it stands.
+void drawVehicle(Vector3 pos,float yaw,bool boat,const std::string& item,float stroke);
+void drawItemFrame(Vector3 pos, int face, ItemId item, int rotation, Texture2D atlas);
+void drawShulkerBullet(Vector3 pos,float age);
 void drawDragon(Vector3 pos, float yaw, float age);
 void drawEndCrystal(Vector3 pos, float age);
 void drawCrystalBeam(Vector3 from, Vector3 to);
@@ -28,7 +31,7 @@ void drawFirstPersonArm(float swingProgress, float equipProgress, float brightne
 struct PlayerPose {
     float bodyYaw = 0, headYaw = 0, pitch = 0;  // degrees (headYaw absolute)
     float swing = 0, swingAmount = 0, age = 0;
-    bool sneaking = false;
+    bool sneaking = false, elytra = false, gliding = false;
 };
 // `root` = the 3x4 transform (row-major) the entity renderer starts from: a world translation, or a GUI mapping.
 // `gui` uses InventoryScreen's lighting.

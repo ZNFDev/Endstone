@@ -7,6 +7,9 @@
 #include "entity/boss/EndCrystalEntity.hpp"
 #include "entity/boss/EnderDragonEntity.hpp"
 #include "entity/MobEntity.hpp"
+#include "entity/TravelEntities.hpp"
+#include "entity/monster/ShulkerEntity.hpp"
+#include "entity/player/PlayerProxy.hpp"
 #include "entity/GenericMobEntity.hpp"
 #include "entity/passive/VillagerEntity.hpp"
 #include "entity/monster/ZombieEntity.hpp"
@@ -415,6 +418,9 @@ int main() {
             const ItemStack r = craftResult(g.data(), n, n);
             return std::string(r.empty() ? "-" : itemInfo(r.id).name) + "x" + std::to_string(r.count);
         };
+        CHECK(craft({"iron_ingot",nullptr,"iron_ingot","iron_ingot","stick","iron_ingot","iron_ingot",nullptr,"iron_ingot"},3)=="railx16","rail recipe yields sixteen");
+        CHECK(craft({"iron_ingot",nullptr,"iron_ingot","iron_ingot","iron_ingot","iron_ingot",nullptr,nullptr,nullptr},3)=="minecartx1","minecart recipe");
+        CHECK(craft({"oak_planks",nullptr,"oak_planks","oak_planks","oak_planks","oak_planks",nullptr,nullptr,nullptr},3)=="oak_boatx1","oak boat recipe");
         CHECK(recipeCount() > 500, "crafting recipes loaded (%d)", recipeCount());
         CHECK(craft({nullptr, nullptr, nullptr, "birch_log"}, 2) == "birch_planksx4", "a log anywhere makes 4 planks (%s)", craft({nullptr, nullptr, nullptr, "birch_log"}, 2).c_str());
         CHECK(craft({"oak_planks", nullptr, "spruce_planks", nullptr}, 2) == "stickx4", "two planks stacked make sticks (tag ingredients)");
@@ -1441,7 +1447,7 @@ int main() {
 
     // --- phase 3: the rest of the overworld mob registry ---
     {
-        CHECK(static_cast<int>(entity::MobType::MobTypeCount) == 51, "mob registry has 51 types (26 original + 22 new + 3 nether)");
+        CHECK(static_cast<int>(entity::MobType::MobTypeCount) == 52, "mob registry has 52 types including the End city shulker");
         CHECK(std::string(entity::mobInfo(entity::MobType::Wolf).name) == "wolf" &&
               std::string(entity::mobInfo(entity::MobType::MagmaCube).name) == "magma_cube",
               "new mob info names are registered");
@@ -1855,6 +1861,11 @@ int main() {
                             else if (n == "end_stone_bricks") ++stones;
                         }
             }
+        const auto sentries=std::count_if(end.pendingCityMarkers.begin(),end.pendingCityMarkers.end(),
+                                         [](const auto& marker) { return !marker.elytra; });
+        CHECK(sentries>0,"End city emits Sentry markers (%d)",int(sentries));
+        CHECK(std::any_of(end.pendingCityMarkers.begin(),end.pendingCityMarkers.end(),[](const auto& m){ return m.elytra; }),
+              "seed 12345 ship emits an Elytra frame marker");
         CHECK(purpur > 50, "End city places purpur architecture (purpur=%d)", purpur);
         CHECK(stones > 0, "End city places end stone bricks (bricks=%d)", stones);
         CHECK(chests >= 1, "End city places at least one treasure chest (chests=%d)", chests);
@@ -1899,6 +1910,53 @@ int main() {
         CHECK(oc && of > 0, "overworld structure chest still rolls loot (filled=%d)", of);
     }
 
+    {
+        World w(12345,Dimension::End);
+        w.ensureArea(0,0,0,0);
+        const BlockId rail=blockState("rail");
+        for (int x=1;x<=7;++x) for (int z=1;z<=6;++z) w.setBlock(x,130,z,blockState("stone"));
+        for (int x=1;x<=5;++x) w.setBlock(x,131,3,rail);
+        for (int z=4;z<=6;++z) w.setBlock(5,131,z,rail);
+        for (int x=1;x<=5;++x) updateAround(w,{x,131,3});
+        CHECK(propertyOf(w.getBlock(3,131,3),"shape")=="east_west","rail connects straight neighbours");
+        CHECK(propertyOf(w.getBlock(5,131,3),"shape")=="south_west","rail joins perpendicular neighbours");
+        entity::VehicleEntity cart(&w,false,findItem("minecart"));
+        cart.setPosition(2.5,131.0625,3.5); cart.setMotion(.3,0,0);
+        for(int i=0;i<18;++i) cart.tick();
+        CHECK(std::abs(cart.posX-5.5)<.01 && cart.posZ>4.5,"minecart follows a curve (%.2f,%.2f)",cart.posX,cart.posZ);
+        w.setBlock(4,131,3,blockState("stone")); w.setBlock(4,132,3,rail); updateAround(w,{4,132,3});
+        CHECK(propertyOf(w.getBlock(3,131,3),"shape")=="ascending_east","rail connects one level uphill");
+        cart.setPosition(2.5,131.0625,3.5); cart.setMotion(.35,0,0);
+        for (int i=0;i<5;++i) cart.tick();
+        CHECK(cart.posY>131.85,"cart climbs rail (%.2f)",cart.posY);
+        w.setBlock(3,130,3,BlockId::Air); updateAround(w,{3,130,3});
+        CHECK(w.getBlock(3,131,3)==BlockId::Air,"unsupported rail breaks");
+        CHECK(armorSlotFor(findItem("elytra"))==2 && armorPoints(findItem("elytra"))==0,"elytra equips in chest slot without armor points");
+        entity::Player flyer; flyer.teleport(4,150,4); flyer.hasElytra=true; flyer.vy=-.5;
+        entity::PlayerInput input; input.jump=true;
+        flyer.tick(w,input); input.jump=false;
+        for (int i=0;i<15;++i) flyer.tick(w,input);
+        CHECK(flyer.gliding && flyer.vz>.2 && flyer.y>144,"elytra converts descent to forward travel");
+        auto sh=entity::spawn<entity::ShulkerEntity>(&w);
+        CHECK(sh->getHealth()==30 && sh->getWidth()==1,"shulker sentry has 30 HP and a one-block shell");
+        auto target = entity::spawn<entity::PlayerProxy>(&w);
+        target->setPosition(7.5, 139, 4);
+        sh->setPosition(4, 139, 4);
+        float damage = 0;
+        target->onHurt = [&](const entity::DamageSource&, float amount) { damage += amount; };
+        auto oldPlayer = entity::WorldHooks::closestPlayer;
+        auto oldSpawn = entity::WorldHooks::addEntity;
+        std::unique_ptr<entity::Entity> bullet;
+        entity::WorldHooks::closestPlayer = [&](const entity::Entity&) { return target.get(); };
+        entity::WorldHooks::addEntity = [&](std::unique_ptr<entity::Entity> e) { bullet = std::move(e); };
+        for (int i = 0; i < 21; ++i) sh->tick();
+        CHECK(bullet && sh->peek > .9f, "sentry opens and fires at a visible player");
+        for (int i = 0; bullet && !bullet->removed && i < 40; ++i) bullet->tick();
+        CHECK(damage == 4 && target->isPotionActive(potion::Effects::LEVITATION),
+              "shulker bullet hits for four damage and applies levitation");
+        entity::WorldHooks::closestPlayer = std::move(oldPlayer);
+        entity::WorldHooks::addEntity = std::move(oldSpawn);
+    }
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");
     return failures ? 1 : 0;
 }

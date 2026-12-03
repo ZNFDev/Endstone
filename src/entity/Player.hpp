@@ -42,6 +42,7 @@ public:
     double vx = 0, vy = 0, vz = 0;
     float yaw = 0, pitch = 0;   // degrees; yaw 0 faces +Z (south), like Minecraft
     bool onGround = false, flying = false, sprinting = false, sneaking = false;
+    bool hasElytra = false, gliding = false;
     bool inWater = false, collidedHorizontally = false;
 
     static constexpr double kWidth = 0.6, kHeight = 1.8, kStepHeight = 0.6;

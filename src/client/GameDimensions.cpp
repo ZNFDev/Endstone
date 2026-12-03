@@ -60,10 +60,11 @@ void Game::switchDimension(Dimension target) {
     dimensionInitialized_[static_cast<int>(dimension_)] = true;
     capturePlayerState(dimensionPlayers_[static_cast<int>(dimension_)]);
 
+    parkTravelEntities();
     world_ = worldFor(target, true);
     dimension_ = target;
 
-    entities_.clear();  // entity lists are per-world in vanilla; ours are not saved for the inactive dimension
+    entities_ = std::move(parkedEntities_[static_cast<int>(target)]);
     mobs_.clear();
     drops_.clear();
     arrows_.clear();
