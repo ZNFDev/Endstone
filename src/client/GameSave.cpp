@@ -22,7 +22,7 @@ using saveio::Reader;
 using saveio::Writer;
 
 constexpr char kMagic[8] = {'M', 'C', 'P', 'P', 'W', 'L', 'D', '1'};
-constexpr uint32_t kVersion = 9;
+constexpr uint32_t kVersion = 10;
 
 void writeItem(Writer& w, const ItemStack& s) {
     w.u16(s.id); w.i32(s.count); w.i32(s.damage);
@@ -212,27 +212,29 @@ bool Game::saveWorld(const std::string& path) const {
         w.f64(a.vx); w.f64(a.vy); w.f64(a.vz); w.f32(a.yaw); w.f32(a.pitch); w.i32(a.age); w.boolean(a.inGround);
     }
 
-    // v7: the inactive dimension's edits, containers and last player state.
-    const World* other = otherWorld_.get();
-    w.u32(other ? static_cast<uint32_t>(other->edits().size()) : 0u);
-    if (other) for (const auto& e : other->edits()) { w.i32(e.x); w.i32(e.y); w.i32(e.z); w.u16(static_cast<uint16_t>(e.id)); }
-    w.u32(other ? static_cast<uint32_t>(other->containers().size()) : 0u);
-    if (other) for (const auto& [key, entry] : other->containers()) {
-        (void)key;
-        w.i32(entry.first.x); w.i32(entry.first.y); w.i32(entry.first.z);
-        w.u32(static_cast<uint32_t>(entry.second.items.size()));
-        for (const ItemStack& s : entry.second.items) writeItem(w, s);
-        w.i32(entry.second.burn); w.i32(entry.second.burnTotal); w.i32(entry.second.cook); w.i32(entry.second.cookTotal);
-        w.i32(entry.second.cooldown); w.i32(entry.second.fuel); w.i32(entry.second.brew); w.i32(entry.second.signal);
-        w.str(entry.second.spawnType); w.i32(entry.second.spawnDelay);
+    // v10: every inactive dimension's visited flag, last player state, edits and containers.
+    for (int di = 0; di < 3; ++di) {
+        if (di == static_cast<int>(dimension_)) continue;
+        const DimensionPlayerState& st = dimensionPlayers_[di];
+        w.boolean(dimensionInitialized_[di]);
+        w.f64(st.x); w.f64(st.y); w.f64(st.z);
+        w.f64(st.vx); w.f64(st.vy); w.f64(st.vz);
+        w.f32(st.yaw); w.f32(st.pitch);
+        w.boolean(st.onGround); w.boolean(st.flying); w.boolean(st.sprinting); w.boolean(st.sneaking);
+        const World* other = dimensionWorlds_[di].get();
+        w.u32(other ? static_cast<uint32_t>(other->edits().size()) : 0u);
+        if (other) for (const auto& e : other->edits()) { w.i32(e.x); w.i32(e.y); w.i32(e.z); w.u16(static_cast<uint16_t>(e.id)); }
+        w.u32(other ? static_cast<uint32_t>(other->containers().size()) : 0u);
+        if (other) for (const auto& [key, entry] : other->containers()) {
+            (void)key;
+            w.i32(entry.first.x); w.i32(entry.first.y); w.i32(entry.first.z);
+            w.u32(static_cast<uint32_t>(entry.second.items.size()));
+            for (const ItemStack& s2 : entry.second.items) writeItem(w, s2);
+            w.i32(entry.second.burn); w.i32(entry.second.burnTotal); w.i32(entry.second.cook); w.i32(entry.second.cookTotal);
+            w.i32(entry.second.cooldown); w.i32(entry.second.fuel); w.i32(entry.second.brew); w.i32(entry.second.signal);
+            w.str(entry.second.spawnType); w.i32(entry.second.spawnDelay);
+        }
     }
-    const bool otherVisited = dimension_ == Dimension::Overworld ? netherInitialized_ : overworldInitialized_;
-    const DimensionPlayerState& otherState = dimension_ == Dimension::Overworld ? netherPlayer_ : overworldPlayer_;
-    w.boolean(otherVisited);
-    w.f64(otherState.x); w.f64(otherState.y); w.f64(otherState.z);
-    w.f64(otherState.vx); w.f64(otherState.vy); w.f64(otherState.vz);
-    w.f32(otherState.yaw); w.f32(otherState.pitch);
-    w.boolean(otherState.onGround); w.boolean(otherState.flying); w.boolean(otherState.sprinting); w.boolean(otherState.sneaking);
     w.i32(portalCooldown_);  // Entity.portalCooldown is persisted; without it a reload inside a portal bounces back
     return w.writeFile(path);
 }
@@ -369,16 +371,57 @@ bool Game::loadWorld(const std::string& path) {
         a.vx = r.f64(); a.vy = r.f64(); a.vz = r.f64(); a.yaw = r.f32(); a.pitch = r.f32(); a.age = r.i32(); a.inGround = r.boolean();
         arrows_.push_back(a);
     }
-    if (version >= 7) {
+    if (version >= 10) {
         world_->ensureArea(math::floorInt(player_.x) >> 4, math::floorInt(player_.z) >> 4,
                            math::floorInt(player_.x) >> 4, math::floorInt(player_.z) >> 4);
-        if (!otherWorld_) otherWorld_ = std::make_unique<World>(cfg_.seed, savedDimension == Dimension::Overworld ? Dimension::Nether : Dimension::Overworld);
+        for (int di = 0; di < 3; ++di) {
+            if (di == static_cast<int>(savedDimension)) continue;
+            DimensionPlayerState st;
+            const bool visited = r.boolean();
+            st.x = r.f64(); st.y = r.f64(); st.z = r.f64();
+            st.vx = r.f64(); st.vy = r.f64(); st.vz = r.f64();
+            st.yaw = r.f32(); st.pitch = r.f32();
+            st.onGround = r.boolean(); st.flying = r.boolean(); st.sprinting = r.boolean(); st.sneaking = r.boolean();
+            const uint32_t nOtherEdits = r.u32();
+            std::vector<World::BlockEdit> otherEdits;
+            otherEdits.reserve(nOtherEdits);
+            for (uint32_t i = 0; i < nOtherEdits; ++i)
+                otherEdits.push_back({r.i32(), r.i32(), r.i32(), static_cast<BlockId>(r.u16())});
+            const uint32_t nOtherContainers = r.u32();
+            std::vector<std::pair<BlockPos, Container>> otherContainers;
+            otherContainers.reserve(nOtherContainers);
+            for (uint32_t i = 0; i < nOtherContainers; ++i) {
+                const BlockPos p{r.i32(), r.i32(), r.i32()};
+                Container c;
+                const uint32_t n = r.u32();
+                c.items.resize(n);
+                for (uint32_t j = 0; j < n; ++j) c.items[j] = readItem(r);
+                c.burn = r.i32(); c.burnTotal = r.i32(); c.cook = r.i32(); c.cookTotal = r.i32();
+                c.cooldown = r.i32(); c.fuel = r.i32(); c.brew = r.i32(); c.signal = r.i32();
+                c.spawnType = r.str(); c.spawnDelay = r.i32();
+                otherContainers.emplace_back(p, c);
+            }
+            if (visited || !otherEdits.empty() || !otherContainers.empty()) {
+                World* w = worldFor(static_cast<Dimension>(di), true);
+                w->setEdits(otherEdits);
+                for (auto& [p, c] : otherContainers) w->setContainer(p, c);
+            }
+            dimensionPlayers_[di] = st;
+            dimensionInitialized_[di] = visited;
+        }
+    } else if (version >= 7) {
+        world_->ensureArea(math::floorInt(player_.x) >> 4, math::floorInt(player_.z) >> 4,
+                           math::floorInt(player_.x) >> 4, math::floorInt(player_.z) >> 4);
+        const Dimension otherDim = savedDimension == Dimension::Overworld ? Dimension::Nether : Dimension::Overworld;
+        if (!dimensionWorlds_[static_cast<int>(otherDim)])
+            dimensionWorlds_[static_cast<int>(otherDim)] = std::make_unique<World>(cfg_.seed, otherDim);
+        World* otherWorld = dimensionWorlds_[static_cast<int>(otherDim)].get();
         const uint32_t nOtherEdits = r.u32();
         std::vector<World::BlockEdit> otherEdits;
         otherEdits.reserve(nOtherEdits);
         for (uint32_t i = 0; i < nOtherEdits; ++i)
             otherEdits.push_back({r.i32(), r.i32(), r.i32(), static_cast<BlockId>(r.u16())});
-        otherWorld_->setEdits(otherEdits);
+        otherWorld->setEdits(otherEdits);
         const uint32_t nOtherContainers = r.u32();
         for (uint32_t i = 0; i < nOtherContainers; ++i) {
             const BlockPos p{r.i32(), r.i32(), r.i32()};
@@ -389,7 +432,7 @@ bool Game::loadWorld(const std::string& path) {
             c.burn = r.i32(); c.burnTotal = r.i32(); c.cook = r.i32(); c.cookTotal = r.i32();
             c.cooldown = r.i32(); c.fuel = r.i32(); c.brew = r.i32(); c.signal = r.i32();
             if (version >= 9) { c.spawnType = r.str(); c.spawnDelay = r.i32(); }
-            otherWorld_->setContainer(p, c);
+            otherWorld->setContainer(p, c);
         }
         DimensionPlayerState otherState;
         const bool otherVisited = r.boolean();
@@ -398,14 +441,13 @@ bool Game::loadWorld(const std::string& path) {
         otherState.yaw = r.f32(); otherState.pitch = r.f32();
         otherState.onGround = r.boolean(); otherState.flying = r.boolean();
         otherState.sprinting = r.boolean(); otherState.sneaking = r.boolean();
-        if (savedDimension == Dimension::Overworld) { netherPlayer_ = otherState; netherInitialized_ = otherVisited; }
-        else { overworldPlayer_ = otherState; overworldInitialized_ = otherVisited; }
+        dimensionPlayers_[static_cast<int>(otherDim)] = otherState;
+        dimensionInitialized_[static_cast<int>(otherDim)] = otherVisited;
     }
     if (version >= 8) portalCooldown_ = r.i32();
     if (!r.good()) return false;
     dimension_ = savedDimension;
-    if (savedDimension == Dimension::Overworld) overworldInitialized_ = true;
-    else netherInitialized_ = true;
+    dimensionInitialized_[static_cast<int>(savedDimension)] = true;
     breaking_ = false; inventoryOpen_ = false; paused_ = false; screen_ = 0;
     return true;
 }

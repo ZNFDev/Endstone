@@ -89,6 +89,8 @@ int main(int argc, char** argv) {
         else if (a == "--test-enchant") cfg.testEnchant = true;
         else if (a == "--test-nether") cfg.testNether = true;
         else if (a == "--test-fortress") cfg.testFortress = true;
+        else if (a == "--test-end") cfg.testEnd = true;
+        else if (a == "--test-endportal") cfg.testEndPortal = true;
         else if (a == "--test-portal") cfg.testPortal = true;
         else if (a == "--test-travel") cfg.testTravel = true;
         else if (a == "--hold") cfg.holdItem = next();

@@ -246,14 +246,14 @@ int WorldRenderer::meshedChunkCount() const {
 
 void WorldRenderer::draw(const Camera3D& camera, float aspect, const SkyState& sky, int renderDistance) {
     const float fogEnd = renderDistance * 16.0f;
-    const float fogStart = fogEnd * (sky.nether ? 0.82f : 0.6f);
+    const float fogStart = fogEnd * (sky.nether || sky.end ? 0.82f : 0.6f);
     // Underwater: FogRenderer's EXP2 water fog, density 0.05 minus 0.03 x waterBrightness^2 (fully adapted = 0.02)
     const float fogDensity = sky.underwater ? 0.02f : 0.0f;
     const float fogColor[3] = {sky.skyColor.r / 255.0f, sky.skyColor.g / 255.0f, sky.skyColor.b / 255.0f};
     const float view[3] = {camera.position.x, camera.position.y, camera.position.z};
     SetShaderValue(shader_, locViewPos_, view, SHADER_UNIFORM_VEC3);
     SetShaderValue(shader_, locDaylight_, &sky.daylight, SHADER_UNIFORM_FLOAT);
-    const float ambient = sky.nether ? 0.30f : 0.0f;
+    const float ambient = sky.nether ? 0.30f : (sky.end ? 0.28f : 0.0f);
     SetShaderValue(shader_, locAmbient_, &ambient, SHADER_UNIFORM_FLOAT);
     SetShaderValue(shader_, locGamma_, &sky.gamma, SHADER_UNIFORM_FLOAT);
     SetShaderValue(shader_, locFogColor_, fogColor, SHADER_UNIFORM_VEC3);

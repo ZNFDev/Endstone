@@ -47,7 +47,7 @@ using entity::LivingEntity;
 using entity::MobType;
 
 void Game::setupEntities() {
-    playerProxy_ = entity::spawn<entity::PlayerProxy>(world_.get());
+    playerProxy_ = entity::spawn<entity::PlayerProxy>(world_);
     playerProxy_->onExhaust = [this](float e) { food_.addExhaustion(e); };
     playerProxy_->onFood = [this](int food, float sat) { food_.add(food, sat); };
     playerProxy_->onHurt = [this](const DamageSource& src, float amount) {
@@ -85,35 +85,35 @@ static bool spawnGenericMob(entity::MobType type, double x, double y, double z, 
 bool Game::spawnAnimal(const entity::Mob& m) {
     std::unique_ptr<entity::LivingEntity> e;
     switch (m.type) {
-        case MobType::Bat: e = entity::spawn<entity::BatEntity>(world_.get()); break;
+        case MobType::Bat: e = entity::spawn<entity::BatEntity>(world_); break;
         case MobType::Rabbit: {
-            auto rb = entity::spawn<entity::RabbitEntity>(world_.get());
+            auto rb = entity::spawn<entity::RabbitEntity>(world_);
             rb->variant = entity::RabbitEntity::variantFromName(m.color);  // the spawner picked it from the biome
             e = std::move(rb);
             break;
         }
         case MobType::Mooshroom: {
-            auto mo = entity::spawn<entity::MooshroomEntity>(world_.get());
+            auto mo = entity::spawn<entity::MooshroomEntity>(world_);
             mo->brown = m.color == "brown";
             e = std::move(mo);
             break;
         }
-        case MobType::Squid: e = entity::spawn<entity::SquidEntity>(world_.get()); break;
-        case MobType::Villager: e = entity::spawn<entity::VillagerEntity>(world_.get()); break;
-        case MobType::IronGolem: e = entity::spawn<entity::IronGolemEntity>(world_.get()); break;
-        case MobType::Cod: e = entity::spawn<entity::CodEntity>(world_.get()); break;
-        case MobType::Salmon: e = entity::spawn<entity::SalmonEntity>(world_.get()); break;
-        case MobType::Pig: e = entity::spawn<entity::PigEntity>(world_.get()); break;
-        case MobType::Cow: e = entity::spawn<entity::CowEntity>(world_.get()); break;
-        case MobType::Chicken: e = entity::spawn<entity::ChickenEntity>(world_.get()); break;
+        case MobType::Squid: e = entity::spawn<entity::SquidEntity>(world_); break;
+        case MobType::Villager: e = entity::spawn<entity::VillagerEntity>(world_); break;
+        case MobType::IronGolem: e = entity::spawn<entity::IronGolemEntity>(world_); break;
+        case MobType::Cod: e = entity::spawn<entity::CodEntity>(world_); break;
+        case MobType::Salmon: e = entity::spawn<entity::SalmonEntity>(world_); break;
+        case MobType::Pig: e = entity::spawn<entity::PigEntity>(world_); break;
+        case MobType::Cow: e = entity::spawn<entity::CowEntity>(world_); break;
+        case MobType::Chicken: e = entity::spawn<entity::ChickenEntity>(world_); break;
         case MobType::Sheep: {
-            auto sh = entity::spawn<entity::SheepEntity>(world_.get());
+            auto sh = entity::spawn<entity::SheepEntity>(world_);
             sh->color = m.color;
             sh->sheared = m.sheared;
             e = std::move(sh);
             break;
         }
-        default: return spawnGenericMob(m.type, m.x, m.y, m.z, m.bodyYaw, world_.get(), entities_);
+        default: return spawnGenericMob(m.type, m.x, m.y, m.z, m.bodyYaw, world_, entities_);
     }
     e->setLocationAndAngles(m.x, m.y, m.z, m.bodyYaw, 0.0f);
     e->rotationYawHead = e->renderYawOffset = e->prevRotationYawHead = e->prevRenderYawOffset = m.bodyYaw;
@@ -150,71 +150,71 @@ bool Game::interactEntity() {
 bool Game::spawnHostile(MobType type, double x, double y, double z, float yaw) {
     std::unique_ptr<entity::MobEntity> e;
     switch (type) {
-        case MobType::Zombie: e = entity::spawn<entity::ZombieEntity>(world_.get()); break;
-        case MobType::Evoker: e = entity::spawn<entity::EvokerEntity>(world_.get()); break;
-        case MobType::Vex: e = entity::spawn<entity::VexEntity>(world_.get()); break;
-        case MobType::Vindicator: e = entity::spawn<entity::VindicatorEntity>(world_.get()); break;
+        case MobType::Zombie: e = entity::spawn<entity::ZombieEntity>(world_); break;
+        case MobType::Evoker: e = entity::spawn<entity::EvokerEntity>(world_); break;
+        case MobType::Vex: e = entity::spawn<entity::VexEntity>(world_); break;
+        case MobType::Vindicator: e = entity::spawn<entity::VindicatorEntity>(world_); break;
         case MobType::Illusioner: {
-            auto il = entity::spawn<entity::IllusionerEntity>(world_.get());
+            auto il = entity::spawn<entity::IllusionerEntity>(world_);
             il->spawnProjectile = [this](std::unique_ptr<Entity> a) { entities_.push_back(std::move(a)); };
             e = std::move(il);
             break;
         }
         case MobType::Pillager: {
-            auto pi = entity::spawn<entity::PillagerEntity>(world_.get());
+            auto pi = entity::spawn<entity::PillagerEntity>(world_);
             pi->spawnProjectile = [this](std::unique_ptr<Entity> a) { entities_.push_back(std::move(a)); };
             e = std::move(pi);
             break;
         }
         case MobType::Witch: {
-            auto wi = entity::spawn<entity::WitchEntity>(world_.get());
+            auto wi = entity::spawn<entity::WitchEntity>(world_);
             wi->spawnProjectile = [this](std::unique_ptr<Entity> a) { entities_.push_back(std::move(a)); };
             e = std::move(wi);
             break;
         }
-        case MobType::Enderman: e = entity::spawn<entity::EndermanEntity>(world_.get()); break;
+        case MobType::Enderman: e = entity::spawn<entity::EndermanEntity>(world_); break;
         case MobType::Slime: {
-            auto sl = entity::spawn<entity::SlimeEntity>(world_.get());
+            auto sl = entity::spawn<entity::SlimeEntity>(world_);
             sl->setSlimeSize(1 << world_->random().nextInt(3), true);
             e = std::move(sl);
             break;
         }
         case MobType::Drowned: {
-            auto dr = entity::spawn<entity::DrownedEntity>(world_.get());
+            auto dr = entity::spawn<entity::DrownedEntity>(world_);
             e = std::move(dr);
             break;
         }
-        case MobType::Husk: e = entity::spawn<entity::HuskEntity>(world_.get()); break;
+        case MobType::Husk: e = entity::spawn<entity::HuskEntity>(world_); break;
         case MobType::Stray:
         case MobType::WitherSkeleton: {
             std::unique_ptr<entity::AbstractSkeletonEntity> sk;
-            if (type == MobType::Stray) sk = entity::spawn<entity::StrayEntity>(world_.get());
-            else sk = entity::spawn<entity::WitherSkeletonEntity>(world_.get());
+            if (type == MobType::Stray) sk = entity::spawn<entity::StrayEntity>(world_);
+            else sk = entity::spawn<entity::WitherSkeletonEntity>(world_);
             if (type == MobType::Stray) sk->setHeldItem(ItemStack{findItem("bow"), 1});
             sk->spawnProjectile = [this](std::unique_ptr<Entity> a) { entities_.push_back(std::move(a)); };
             e = std::move(sk);
             break;
         }
         case MobType::Skeleton: {
-            auto sk = entity::spawn<entity::SkeletonEntity>(world_.get());
+            auto sk = entity::spawn<entity::SkeletonEntity>(world_);
             sk->setHeldItem(ItemStack{findItem("bow"), 1});
             sk->spawnProjectile = [this](std::unique_ptr<Entity> a) { entities_.push_back(std::move(a)); };
             e = std::move(sk);
             break;
         }
-        case MobType::Creeper: e = entity::spawn<entity::CreeperEntity>(world_.get()); break;
-        case MobType::Spider: e = entity::spawn<entity::SpiderEntity>(world_.get()); break;
-        case MobType::CaveSpider: e = entity::spawn<entity::CaveSpiderEntity>(world_.get()); break;
+        case MobType::Creeper: e = entity::spawn<entity::CreeperEntity>(world_); break;
+        case MobType::Spider: e = entity::spawn<entity::SpiderEntity>(world_); break;
+        case MobType::CaveSpider: e = entity::spawn<entity::CaveSpiderEntity>(world_); break;
         case MobType::MagmaCube: {
-            auto mg = entity::spawn<entity::MagmaCubeEntity>(world_.get());
+            auto mg = entity::spawn<entity::MagmaCubeEntity>(world_);
             mg->setSlimeSize(1 << world_->random().nextInt(3), true);
             e = std::move(mg);
             break;
         }
-        case MobType::ZombiePigman: e = entity::spawn<entity::ZombiePigmanEntity>(world_.get()); break;
-        case MobType::Ghast: e = entity::spawn<entity::GhastEntity>(world_.get()); break;
-        case MobType::Blaze: e = entity::spawn<entity::BlazeEntity>(world_.get()); break;
-        default: return spawnGenericMob(type, x, y, z, yaw, world_.get(), entities_);
+        case MobType::ZombiePigman: e = entity::spawn<entity::ZombiePigmanEntity>(world_); break;
+        case MobType::Ghast: e = entity::spawn<entity::GhastEntity>(world_); break;
+        case MobType::Blaze: e = entity::spawn<entity::BlazeEntity>(world_); break;
+        default: return spawnGenericMob(type, x, y, z, yaw, world_, entities_);
     }
     e->setLocationAndAngles(x, y, z, yaw, 0.0f);
     e->rotationYawHead = e->renderYawOffset = e->prevRotationYawHead = e->prevRenderYawOffset = yaw;

@@ -81,6 +81,8 @@ struct GameConfig {
     bool testEnchant = false;     // dev: enchanting table, anvil, grindstone and brewing stand
     bool testNether = false;      // dev: start in the Nether (dimension / portal QA)
     bool testFortress = false;    // dev: start in the Nether with the terrain untouched (fortress QA)
+    bool testEnd = false;         // dev: start in the End (dimension / island QA)
+    bool testEndPortal = false;   // dev: build a lit stronghold portal and step through it
     bool testPortal = false;      // dev: build an obsidian portal frame in front of the player
     bool testTravel = false;      // dev: stand in the test portal long enough to travel (portal QA)
     std::string holdItem;         // dev: put this item in the selected hotbar slot (hand rendering screenshots)
@@ -239,14 +241,19 @@ private:
         float yaw = 0, pitch = 0;
         bool onGround = false, flying = false, sprinting = false, sneaking = false;
     };
-    std::unique_ptr<World> otherWorld_;       // the inactive dimension; swaps with world_ on travel
+    std::unique_ptr<World> dimensionWorlds_[3];  // Overworld / Nether / End; world_ points at the active one
+    World* worldFor(Dimension d, bool create);
     Dimension dimension_ = Dimension::Overworld;
-    DimensionPlayerState overworldPlayer_, netherPlayer_;
+    DimensionPlayerState dimensionPlayers_[3];
     int portalTicks_ = 0, portalCooldown_ = 0;
+    bool dimensionSwitched_ = false;  // a teleport this tick: do not bill the pre-teleport Y as fall distance
     BlockPos overworldPortal_{}, netherPortal_{};
     bool overworldPortalValid_ = false, netherPortalValid_ = false;
-    bool overworldInitialized_ = false, netherInitialized_ = false;
+    bool dimensionInitialized_[3] = {false, false, false};
     void switchDimension(Dimension target);
+    bool activateEndPortal(BlockPos clicked);
+    void buildDevEndPortal();
+    void buildEndSpawnPlatform();
     void capturePlayerState(DimensionPlayerState& out) const;
     void applyPlayerState(const DimensionPlayerState& in);
     void tickPortal();
@@ -261,7 +268,7 @@ private:
     std::unique_ptr<TextureAtlas> atlas_;
     std::unique_ptr<SkyRenderer> sky_renderer_;
     int inventoryScroll_ = 0;
-    std::unique_ptr<World> world_;
+    World* world_ = nullptr;
     std::unique_ptr<WorldRenderer> renderer_;
     entity::Player player_;
     Camera3D camera_{};

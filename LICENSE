@@ -1,21 +1,20 @@
-MIT License
+Endstone Proprietary Source License
 
-Copyright (c) 2026 ZNFDev
+Copyright © 2026 ZNFDev. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+The source code of this project is made publicly available for viewing and inspection purposes only.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Without prior explicit written permission from the copyright holder, no person or organization is permitted to:
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+- Copy, reproduce, modify, or redistribute the source code, except as permitted by applicable law or the hosting platform's terms.
+- Incorporate any portion of the source code into another project.
+- Use the source code for commercial or non-commercial purposes.
+- Create, distribute, or operate derivative software based on this project.
+- Use any portion of the source code to develop, maintain, or operate a competing product or service.
+- Sublicense, sell, or otherwise commercially exploit the source code.
+
+Public availability of this repository does not constitute a grant of permission to use the software.
+
+All rights not expressly granted are reserved by the copyright holder.
+
+Permission requests must be directed to the copyright holder.

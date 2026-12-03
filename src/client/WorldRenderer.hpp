@@ -22,6 +22,7 @@ struct SkyState {
     Color skyColor{120, 167, 255, 255};
     bool underwater = false;
     bool nether = false;
+    bool end = false;
 };
 
 // Owns all GPU meshes. Decides which chunks to (re)mesh, uploads finished meshes and draws them.

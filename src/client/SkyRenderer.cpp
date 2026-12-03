@@ -29,6 +29,7 @@ void quad(Vector3 c, Vector3 u, Vector3 v, float su, float sv, float u0, float v
 
 SkyRenderer::~SkyRenderer() {
     if (loaded_) { UnloadTexture(sun_); UnloadTexture(moon_); }
+    if (endSky_.id != 0) UnloadTexture(endSky_);
 }
 
 bool SkyRenderer::load(const std::string& root) {
@@ -38,6 +39,12 @@ bool SkyRenderer::load(const std::string& root) {
     if (sun_.id == 0 || moon_.id == 0 || !c.data) return false;
     SetTextureFilter(sun_, TEXTURE_FILTER_POINT);
     SetTextureFilter(moon_, TEXTURE_FILTER_POINT);
+    // End sky star texture; a missing file degrades to the flat sky colour.
+    endSky_ = LoadTexture((root + "textures/environment/end_sky.png").c_str());
+    if (endSky_.id != 0) {
+        SetTextureFilter(endSky_, TEXTURE_FILTER_POINT);
+        SetTextureWrap(endSky_, TEXTURE_WRAP_REPEAT);  // vanilla tiles it 16x across each cube face
+    }
     ImageFormat(&c, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
     clouds_.assign(256 * 256, false);
     const unsigned char* px = static_cast<const unsigned char*>(c.data);
@@ -108,6 +115,38 @@ void SkyRenderer::drawCelestials(const Camera3D& cam, long long time, float dayl
     body(moon_, {-ca, -sa, 0}, 20.0f, pu, pv, pu + 0.25f, pv + 0.5f);
 
     EndBlendMode();
+    rlEnableBackfaceCulling();
+    rlEnableDepthMask();
+    rlEnableDepthTest();
+}
+
+void SkyRenderer::drawEndSky(const Camera3D& cam) {
+    if (endSky_.id == 0) return;
+    rlDrawRenderBatchActive();
+    rlDisableDepthTest();
+    rlDisableDepthMask();
+    rlDisableBackfaceCulling();
+    rlSetTexture(endSky_.id);
+    // RenderEndSky renders the six cube faces centred on the camera, each rotated into place.
+    for (int i = 0; i < 6; ++i) {
+        rlPushMatrix();
+        rlTranslatef(cam.position.x, cam.position.y, cam.position.z);
+        if (i == 1) rlRotatef(90, 1, 0, 0);
+        if (i == 2) rlRotatef(-90, 1, 0, 0);
+        if (i == 3) rlRotatef(180, 1, 0, 0);
+        if (i == 4) rlRotatef(90, 0, 0, 1);
+        if (i == 5) rlRotatef(-90, 0, 0, 1);
+        rlBegin(RL_QUADS);
+        rlColor4ub(40, 40, 40, 255);
+        rlTexCoord2f(0, 0);    rlVertex3f(-100, -100, -100);
+        rlTexCoord2f(0, 16);   rlVertex3f(-100, -100, 100);
+        rlTexCoord2f(16, 16);  rlVertex3f(100, -100, 100);
+        rlTexCoord2f(16, 0);   rlVertex3f(100, -100, -100);
+        rlEnd();
+        rlPopMatrix();
+    }
+    rlSetTexture(0);
+    rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();
     rlEnableDepthMask();
     rlEnableDepthTest();

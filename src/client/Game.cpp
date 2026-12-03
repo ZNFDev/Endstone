@@ -187,8 +187,9 @@ void Game::startWorld() {
         cfg_.spawnX = math::floorInt(sx); cfg_.spawnY = math::floorInt(sy); cfg_.spawnZ = math::floorInt(sz);
     }
     dimension_ = savedDimension;
-    world_ = std::make_unique<World>(cfg_.seed, savedDimension);
-    otherWorld_ = std::make_unique<World>(cfg_.seed, savedDimension == Dimension::Overworld ? Dimension::Nether : Dimension::Overworld);
+    for (int i = 0; i < 3; ++i)
+        dimensionWorlds_[i] = std::make_unique<World>(cfg_.seed, static_cast<Dimension>(i));
+    world_ = dimensionWorlds_[static_cast<int>(savedDimension)].get();
     const int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 4);
     renderer_ = std::make_unique<WorldRenderer>(*world_, atlas_->texture(), threads);
     player_ = entity::Player{};
@@ -211,6 +212,20 @@ void Game::startWorld() {
     menu_ = Menu::None;
     loadingPhase();
     if (hasSave) loadWorld(path);  // exact player state, inventory, edits, containers and entities
+    if (cfg_.testEnd) {
+        if (dimension_ != Dimension::End) switchDimension(Dimension::End);
+        buildEndSpawnPlatform();
+        if (cfg_.hasSpawn) {  // QA camera anywhere in the End
+            world_->ensureArea((cfg_.spawnX >> 4) - 1, (cfg_.spawnZ >> 4) - 1, (cfg_.spawnX >> 4) + 1, (cfg_.spawnZ >> 4) + 1);
+            player_.teleport(cfg_.spawnX + 0.5, cfg_.hasSpawnY ? cfg_.spawnY + 0.0 : player_.y, cfg_.spawnZ + 0.5);
+        } else {
+            player_.teleport(100.5, 50.0, 0.5);
+        }
+        player_.yaw = cfg_.yaw;
+        player_.pitch = cfg_.pitch;
+        player_.flying = cfg_.fly;
+        spawnPos_ = {math::floorInt(player_.x), math::floorInt(player_.y), math::floorInt(player_.z)};
+    }
     if ((cfg_.testNether || cfg_.testFortress) && dimension_ == Dimension::Overworld) switchDimension(Dimension::Nether);
     if (cfg_.testFortress && cfg_.hasSpawn && dimension_ == Dimension::Nether) {  // fortress QA: camera goes where --spawn says
         player_.teleport(cfg_.spawnX + 0.5, cfg_.hasSpawnY ? cfg_.spawnY + 0.0 : player_.y, cfg_.spawnZ + 0.5);
@@ -218,6 +233,7 @@ void Game::startWorld() {
         player_.pitch = cfg_.pitch;
         player_.flying = cfg_.fly;
     }
+    if (cfg_.testEndPortal && dimension_ == Dimension::Overworld) buildDevEndPortal();
     if (cfg_.testPortal || cfg_.testTravel) buildDevPortal();
     if (cfg_.testTravel && overworldPortalValid_) {
         player_.teleport(overworldPortal_.x + 0.5, overworldPortal_.y + 1.0, overworldPortal_.z + 0.5);
@@ -231,10 +247,10 @@ void Game::endWorld() {
     playerProxy_.reset();
     entity::WorldHooks::allEntities = nullptr; entity::WorldHooks::closestPlayer = nullptr; entity::WorldHooks::isDaytime = nullptr; entity::WorldHooks::explode = nullptr;
     renderer_.reset();
-    world_.reset();
-    otherWorld_.reset();
+    for (auto& w : dimensionWorlds_) w.reset();
+    world_ = nullptr;
     dimension_ = Dimension::Overworld;
-    overworldInitialized_ = netherInitialized_ = false;
+    dimensionInitialized_[0] = dimensionInitialized_[1] = dimensionInitialized_[2] = false;
     mobs_.clear();
     drops_.clear();
     captureMouse(false);
@@ -263,6 +279,7 @@ void Game::captureMouse(bool capture) {
 void Game::findSpawn(int& sx, int& sz) const {
     if (cfg_.hasSpawn) { sx = cfg_.spawnX; sz = cfg_.spawnZ; return; }
     if (world_->dimension() == Dimension::Nether) { sx = 0; sz = 0; return; }  // arrival portal is carved in loadingPhase
+    if (world_->dimension() == Dimension::End) { sx = 100; sz = 0; return; }
     const auto& gen = world_->generator();
     // Walk outwards in rings until we find dry land that is not a river or beach.
     for (int r = 0; r < 600; ++r) {
@@ -306,7 +323,11 @@ void Game::loadingPhase() {
         if (ready || waited > 90.0) break;
     }
 
-    if (world_->dimension() == Dimension::Nether) {
+    if (world_->dimension() == Dimension::End) {
+        buildEndSpawnPlatform();
+        player_.teleport(100.5, 50.0, 0.5);
+        spawnPos_ = {100, 50, 0};
+    } else if (world_->dimension() == Dimension::Nether) {
         if (cfg_.hasSpawn) {  // QA starts can name a spot instead of the arrival portal
             player_.teleport(sx + 0.5, cfg_.hasSpawnY ? cfg_.spawnY + 0.0 : 64.0, sz + 0.5);
             spawnPos_ = {sx, math::floorInt(player_.y), sz};
@@ -404,7 +425,8 @@ void Game::tick() {
             } else { placeBlock(); placeCooldown_ = 4; }
         }
     }
-    survivalTick(wasOnGround, prevY);
+    survivalTick(dimensionSwitched_ ? true : wasOnGround, dimensionSwitched_ ? player_.y : prevY);
+    dimensionSwitched_ = false;
     particles::tick(kTickSeconds);
     if (dimension_ == Dimension::Overworld) tickDrops();
     tickTileEntities();
@@ -444,6 +466,18 @@ void Game::placeBlock() {
             lightPortal(c.clicked)) {
             sound::play("fizz", 0.7f, 0.8f);
             if (!creative_) { if (--held.count <= 0) inv_[selected_] = {}; }  // durability is not modelled yet
+            startSwing();
+            return;
+        }
+    }
+    if (!held.empty() && itemInfo(held.id).name == "ender_eye") {  // EndPortalFrameBlock: fill an eye, light the portal when all 12 are in
+        BlockId clickedState = world_->getBlock(c.clicked.x, c.clicked.y, c.clicked.z);
+        if (stateDesc(clickedState).name == "end_portal_frame" && propertyOf(clickedState, "eye") != "true" &&
+            world_->dimension() == Dimension::Overworld) {
+            world_->setBlock(c.clicked.x, c.clicked.y, c.clicked.z, withProperty(clickedState, "eye", "true"));
+            if (!creative_) { if (--held.count <= 0) held = {}; }
+            sound::play("place", 0.7f, 1.0f);
+            if (activateEndPortal(c.clicked)) sound::play("portal", 0.8f, 1.0f);
             startSwing();
             return;
         }
@@ -704,6 +738,13 @@ void Game::updateSky() {
         return;
     }
     sky_.nether = false;
+    if (dimension_ == Dimension::End) {
+        sky_.end = true;
+        sky_.daylight = 0.18f;
+        sky_.skyColor = {10, 8, 16, 255};  // static starfield sky; no sun/moon in the End
+        return;
+    }
+    sky_.end = false;
     const double angle = std::fmod(static_cast<double>(time_), 24000.0) / 24000.0 * 2.0 * math::kPi;
     const double elevation = std::sin(angle);  // 0 at sunrise/sunset, 1 at noon
     const float t = static_cast<float>(math::clamp((elevation + 0.2) / 0.45, 0.0, 1.0));
@@ -757,9 +798,10 @@ void Game::drawFrame(float alpha) {
     BeginDrawing();
     ClearBackground(sky_.skyColor);
     BeginMode3D(camera_);
-    if (!sky_.underwater && !sky_.nether) sky_renderer_->drawCelestials(camera_, time_, sky_.daylight);
+    if (sky_.end) sky_renderer_->drawEndSky(camera_);  // before terrain; depth writes off
+    if (!sky_.underwater && !sky_.nether && !sky_.end) sky_renderer_->drawCelestials(camera_, time_, sky_.daylight);
     renderer_->draw(camera_, static_cast<float>(w) / h, sky_, cfg_.renderDistance);
-    if (settings_.clouds && !sky_.nether) sky_renderer_->drawClouds(camera_, time_, static_cast<float>(alpha), sky_.daylight, cfg_.renderDistance);
+    if (settings_.clouds && !sky_.nether && !sky_.end) sky_renderer_->drawClouds(camera_, time_, static_cast<float>(alpha), sky_.daylight, cfg_.renderDistance);
     if (target_.hit && !inventoryOpen_) {
         const BlockPos b = target_.block;
         DrawCubeWiresV({b.x + 0.5f, b.y + 0.5f, b.z + 0.5f}, {1.004f, 1.004f, 1.004f}, {0, 0, 0, 200});
@@ -1005,7 +1047,7 @@ void Game::playLoop() {
             }
             for (int i = 0; i < 3; ++i) {
                 const double side = (i - 1) * 1.6, ahead = 3.0 + i * 0.6;
-                entities_.push_back(std::make_unique<entity::EvokerFangsEntity>(world_.get(), player_.x + fx * ahead + rx * side, py + 1, player_.z + fz * ahead + rz * side, 0.0f, 0, nullptr));
+                entities_.push_back(std::make_unique<entity::EvokerFangsEntity>(world_, player_.x + fx * ahead + rx * side, py + 1, player_.z + fz * ahead + rz * side, 0.0f, 0, nullptr));
             }
         }
         if (frame == 2 && cfg_.testTrade) {  // dev: villager + trading screen (--test-trade)

@@ -3,7 +3,6 @@
 // eating, dying and respawning.
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 
 #include "client/Game.hpp"
@@ -74,7 +73,7 @@ void Game::throwItem(ItemStack s) {
     const double vx = -std::sin(yaw) * std::cos(pitch) * 0.3, vz = std::cos(yaw) * std::cos(pitch) * 0.3, vy = -std::sin(pitch) * 0.3 + 0.1;
     const std::string n = itemInfo(s.id).name;
     if ((n == "splash_potion" || n == "lingering_potion") && playerProxy_) {
-        auto potion = std::make_unique<entity::PotionEntity>(world_.get(), *playerProxy_);
+        auto potion = std::make_unique<entity::PotionEntity>(world_, *playerProxy_);
         potion->setPotion(potiontypes::potionFor(s.damage));
         potion->shoot(vx * 3.0, vy * 3.0, vz * 3.0, 1.0f, 1.0f);
         entities_.push_back(std::move(potion));

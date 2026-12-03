@@ -1716,6 +1716,53 @@ int main() {
         }
     }
 
+    // --- 6c-1: End dimension terrain, biomes, spikes and the exit podium
+    {
+        World end(12345, Dimension::End);
+        CHECK(end.getBiome(0, 0) == BiomeId::TheEnd, "central island biome is the_end");
+        CHECK(end.getBiome(1000, 1000) != BiomeId::TheEnd, "outer islands leave the central the_end biome");
+        end.ensureArea(0, 0, 1, 1);
+        int stone = 0;
+        for (int cx = 0; cx <= 1; ++cx)
+            for (int cz = 0; cz <= 1; ++cz) {
+                const Chunk* c = end.getChunk(cx, cz);
+                if (!c) continue;
+                for (int x = 0; x < 16; ++x)
+                    for (int z = 0; z < 16; ++z)
+                        for (int y = 0; y < 128; ++y)
+                            if (stateDesc(c->get(x, y, z)).name == "end_stone") ++stone;
+            }
+        CHECK(stone > 2000, "the central End island is end stone (end_stone=%d)", stone);
+        const int h0 = end.terrainHeight(0, 0);
+        CHECK(h0 > 30 && h0 < 100, "central island height is populated (y=%d)", h0);
+        CHECK(biomeInfo(BiomeId::TheEnd).key == std::string("the_end"), "the_end biome data is registered");
+        CHECK(biomeInfo(BiomeId::EndHighlands).key == std::string("end_highlands"), "end_highlands biome data is registered");
+
+        const auto spikes = gen::EndGenerator::spikes(12345);
+        CHECK(spikes.size() == 10, "the End has ten obsidian spikes (n=%zu)", spikes.size());
+        int guarded = 0;
+        bool heightsOk = true;
+        for (const auto& s : spikes) {
+            if (s.guarded) ++guarded;
+            if (s.height < 76 || s.height > 103 || s.height % 3 != 1) heightsOk = false;
+            CHECK(s.radius >= 2 && s.radius <= 5, "spike radius is 2..5 (%d)", s.radius);
+        }
+        CHECK(guarded == 2, "two spike cages are guarded (guarded=%d)", guarded);
+        CHECK(heightsOk, "spike heights follow 76 + 3*shuffle");
+
+        end.ensureArea(0, 0, 0, 0);
+        int bedrock = 0, torches = 0;
+        for (int x = -2; x <= 2; ++x)
+            for (int z = -2; z <= 2; ++z)
+                for (int y = 60; y < 70; ++y) {
+                    const std::string& n = stateDesc(end.getBlock(x, y, z)).name;
+                    if (n == "bedrock") ++bedrock;
+                    else if (n == "wall_torch") ++torches;
+                }
+        CHECK(bedrock >= 4, "exit podium bedrock column exists (bedrock=%d)", bedrock);
+        CHECK(torches == 4, "exit podium has four wall torches (torches=%d)", torches);
+    }
+
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");
     return failures ? 1 : 0;
 }

@@ -16,6 +16,16 @@ Fixed in earlier passes:
 - HUD hidden while a container is open: hotbar, stats and item-name text gated on `!inventoryOpen` (vanilla behavior).
 - Redstone: wire renders with power-based red tint, connections to adjacent wires/sources, lamps are consumers (no feedback), lever→wire→lamp verified in selftest and `qa_redstone.png`.
 
+Fixed in phase 6c-1 (End foundation):
+- End terrain/biomes: `EndGenerator` ports `EndChunkGenerator` (density constants, shelf noise via `SimplexNoise` seeded after `JavaRandom.skip(17292)`, top/bottom blends) and `EndBiomeProvider` (chunk-radius 4096 TheEnd, shelf thresholds for islands/midlands/highlands/barrens). `--scan-end` prints block counts.
+- End features: all 10 `EndSpikeFeature` spikes (seed `nextLong() & 65535`, shuffled `76 + 3*l` heights, radii `2 + l/3`, guarded spikes 1-2 get iron-bar cages, bedrock caps) and the inactive `EndPodiumFeature` podium (bedrock column, 3x3 air, four wall torches); block-center distance approximation of `BlockPos.withinDistance`.
+- End portal: eye filling on `end_portal_frame`, the 12-frame 5x5 shape/facing check and 3x3 `end_portal` fill, both travel directions, obsidian arrival platform at (100, 49, 0), creative 1-tick / survival 80-tick wait, End sky/fog/lighting and the fixed `end_sky.png` star cube. `--test-end` and `--test-endportal` QA flags.
+- Three worlds: save format v10 stores the End's player state, edits and containers alongside the Overworld and Nether; v9 saves load through the legacy fallback. Cross-dimension travel resets fall distance (`dimensionSwitched_`) so arrivals no longer take phantom fall damage. Selftest covers biomes, terrain height, spike data and the podium.
+
+Remaining 6c gaps:
+- The activated end portal block face is invisible (vanilla renders it through `EndPortalRenderer`, not a block model); `end_gateway` rendering likewise.
+- The dragon fight, end crystals, exit portal activation, gateway teleport, end cities/ships and shulkers are not ported yet; the End has no mobs.
+
 Fixed in phase 6 (Nether):
 - Nether terrain, caves and lava sea: `NetherGenerator` matches the vanilla density/surface constants; `Carvers::carveNether` ports `NetherCaveWorldCarver` (0.2 probability, `nextInt(128)` start, radius `(f*2+f)*2`, y-scale 5.0, max height 128) and fills carved cells at y≤31 with lava. `NetherBiome` spring/glowstone/quartz/fire decoration runs after carving.
 - Portals: obsidian frame lighting with flint and steel, 8:1 coordinate scaling, creative 1-tick / survival 80-tick wait, 80-tick post-travel cooldown; `--test-portal` and `--test-travel` QA flags.
@@ -38,7 +48,8 @@ Known remaining gaps:
 - Thrown potion entity has no visual model; lingering clouds are not rendered.
 - The Nether has its mobs, fortresses and farming, but bastions and the remaining vanilla nether decoration
   details (e.g. fortress chest loot tables) are incomplete; portals still simplify vanilla's placement/eligibility
-  rules. The End, boats/minecarts, multiplayer, commands, advancements and statistics are not ported yet.
+  rules. The End's dragon fight, exit gateway and end cities are not ported yet; activated end portals have no
+  starfield face; boats/minecarts, multiplayer, commands, advancements and statistics are not ported yet.
 
 Environment notes: build with CMake + raylib 5.5 (FETCHCONTENT_SOURCE_DIR_RAYLIB), run the selftest from minecraftassets/ (cd minecraftassets && ../build/selftest).
 

@@ -13,6 +13,7 @@
 #include "world/gen/Carvers.hpp"
 #include "world/gen/OverworldGenerator.hpp"
 #include "world/gen/NetherGenerator.hpp"
+#include "world/gen/EndGenerator.hpp"
 
 namespace mc {
 
@@ -25,6 +26,7 @@ public:
     Dimension dimension() const { return dimension_; }
     const gen::OverworldGenerator& generator() const { return generator_; }
     const gen::NetherGenerator& netherGenerator() const { return netherGenerator_; }
+    const gen::EndGenerator& endGenerator() const { return endGenerator_; }
 
     // ---- block access (world coordinates) ----
     BlockId getBlock(int x, int y, int z) const;
@@ -107,6 +109,7 @@ private:
     Dimension dimension_;
     gen::OverworldGenerator generator_;
     gen::NetherGenerator netherGenerator_;
+    gen::EndGenerator endGenerator_;
     gen::Carvers carvers_;
     std::unordered_map<ChunkPos, std::unique_ptr<Chunk>, ChunkPosHash> chunks_;
     std::vector<ChunkPos> edited_;

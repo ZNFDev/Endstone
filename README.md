@@ -189,7 +189,8 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
 - **Block states**: every distinct state (log axes, each of the 64 huge-mushroom face combinations, ...) is its own
   16-bit block id with per-face textures and texture rotation; this is the foundation for stairs, slabs, fences, doors.
 - Structure mobs that are not ported yet (iron golems are now ported; cats, snow golems and wandering traders are not)
-  leave their structure slots empty; the end portal (tile-entity rendered) is not drawn. Vanilla fossils use the
+  leave their structure slots empty; the activated end portal block is functional but has no tile-entity starfield
+  face yet (vanilla EndPortalRenderer). Vanilla fossils use the
   world's shared Random, so they are not seed-reproducible even in vanilla; here that Random is seeded per chunk.
 - Dungeons: spawners spawn nothing yet. Coral picks from the block tags in their JSON order (vanilla's tag order is a
   hash order).
@@ -197,9 +198,11 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
 - **The Nether is playable** (terrain, lava sea, caves, glowstone/quartz/springs, portals and dimension travel),
   including its mobs (zombie pigmen, ghasts, blazes, wither skeletons, cave spiders, magma cubes), fortress
   generation with blaze spawners and nether wart rooms, nether wart growth on soul sand, bed explosions outside the
-  overworld and soul sand's 0.4x horizontal motion damping. Bastions are not ported yet, and the End, raids,
-  boats/minecarts, most remaining passive mobs (cat, snow golem, wandering trader, parrot, fox, bee...), commands,
-  advancements and statistics are still missing.
+  overworld and soul sand's 0.4x horizontal motion damping. The End is reachable: vanilla density/biome terrain,
+  obsidian spikes with guarded iron-bar cages, the exit podium, 12-eyed frame activation and two-way travel with an
+  obsidian arrival platform. Bastions and the End's dragon fight, exit gateway and end cities are not ported yet, and
+  raids, boats/minecarts, most remaining passive mobs (cat, snow golem, wandering trader, parrot, fox, bee...),
+  commands, advancements and statistics are still missing.
 - No multiplayer/networking. World saving is single-player and stores player edits rather than whole chunks.
 - Pack JSON models (`blockstates/` + `models/`: parents, texture variables, element/face uv, uv rotation, element
   rotation with rescale, cullface, tintindex, shade, variant x/y rotation, multipart) are used for the newer blocks:
@@ -226,6 +229,13 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
   ignition and 8:1 coordinate travel, dimension-aware sky/fog/lighting, its hostile mobs and spawning rules
   (fortress-only blaze/wither skeleton/skeleton/magma cube table), the full 12-piece nether fortress (bridges,
   corridors, stairs, throne room with blaze spawner, nether wart room, chest corridors), nether wart growth on soul
-  sand, soul sand damping and nether bed explosions. Save format v9 adds mob spawner type/delay to containers
+  sand, soul sand damping and nether bed explosions. Save format v9 added mob spawner type/delay to containers
   (format v8 added the active dimension, per-dimension player state/edits and portal cooldown).
-- **Next phases**: End dimension, bastions, transportation (boats/minecarts/rails), multiplayer, performance/polish.
+- **Phase 6c-1 added**: the End dimension foundation — EndChunkGenerator density/shelf terrain and EndBiomeProvider
+  biome placement, the 10 obsidian spikes with seeded heights/cages and the inactive exit podium with wall torches,
+  a fixed starfield sky (end_sky.png cube), ender-eye frame filling with the vanilla 5x5 12-frame shape check, two-way
+  end-portal travel with the obsidian arrival platform, and three-world save format v10 (the End's player state, edits
+  and containers persist). Selftest covers terrain/biomes/spikes/podium; QA shots `end_platform.png`, `end_podium.png`,
+  `end_arrival.png`, `end_portal_fixed.png`, `end_stars.png`.
+- **Next phases**: End dragon fight/crystals/exit gateway/end cities, bastions, transportation (boats/minecarts/rails),
+  multiplayer, performance/polish.

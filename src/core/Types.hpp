@@ -11,8 +11,8 @@ constexpr int kSectionHeight = 16;
 constexpr int kSectionCount = kChunkHeight / kSectionHeight;
 constexpr int kSeaLevel = 63;
 
-// World dimensions. The End arrives with its own generator in a later phase.
-enum class Dimension : uint8_t { Overworld = 0, Nether = 1 };
+// World dimensions. Each has its own generator; the Nether and End live alongside the Overworld save.
+enum class Dimension : uint8_t { Overworld = 0, Nether = 1, End = 2 };
 
 struct BlockPos {
     int x = 0, y = 0, z = 0;
