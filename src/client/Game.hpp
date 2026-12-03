@@ -80,6 +80,7 @@ struct GameConfig {
     bool testTile = false;        // dev: double chest, hopper and dispenser with the chest GUI open
     bool testEnchant = false;     // dev: enchanting table, anvil, grindstone and brewing stand
     bool testNether = false;      // dev: start in the Nether (dimension / portal QA)
+    bool testFortress = false;    // dev: start in the Nether with the terrain untouched (fortress QA)
     bool testPortal = false;      // dev: build an obsidian portal frame in front of the player
     bool testTravel = false;      // dev: stand in the test portal long enough to travel (portal QA)
     std::string holdItem;         // dev: put this item in the selected hotbar slot (hand rendering screenshots)
@@ -221,6 +222,7 @@ private:
     void tickEntities();
     void drawEntities(float alpha);
     bool spawnHostile(entity::MobType type, double x, double y, double z, float yaw);
+    void tickSpawners();  // MonsterSpawnerLogic for dungeon / mineshaft / fortress spawners
     bool spawnAnimal(const entity::Mob& m);  // pig / cow / sheep / chicken become ported entities
     void convertMobs(size_t from);           // converts ported kinds in mobs_[from..] into entities_
     bool interactEntity();

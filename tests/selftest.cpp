@@ -56,6 +56,8 @@
 #include "world/PotionTypes.hpp"
 #include "world/BlockModel.hpp"
 #include "world/BlockBehaviour.hpp"
+#include "world/gen/NetherFortress.hpp"
+#include "entity/Entity.hpp"
 #include "world/Fluids.hpp"
 #include "world/Survival.hpp"
 #include "world/Crafting.hpp"
@@ -1435,7 +1437,7 @@ int main() {
 
     // --- phase 3: the rest of the overworld mob registry ---
     {
-        CHECK(static_cast<int>(entity::MobType::MobTypeCount) == 48, "mob registry has 48 types (26 original + 22 new)");
+        CHECK(static_cast<int>(entity::MobType::MobTypeCount) == 51, "mob registry has 51 types (26 original + 22 new + 3 nether)");
         CHECK(std::string(entity::mobInfo(entity::MobType::Wolf).name) == "wolf" &&
               std::string(entity::mobInfo(entity::MobType::MagmaCube).name) == "magma_cube",
               "new mob info names are registered");
@@ -1659,6 +1661,59 @@ int main() {
         CHECK(nether.getBiome(0, 0) == BiomeId::Nether, "nether biome lookup");
         CHECK(nether.terrainHeight(0, 0) > 0, "nether terrain height is populated");
         CHECK(stateDesc(blockState("nether_portal")).name == "nether_portal", "nether portal state exists");
+    }
+
+    // --- 6b: nether fortress, nether bed explosion, soul sand damping
+    {
+        World nether(12345, Dimension::Nether);
+        nether.ensureArea(0, 0, 7, 7);
+        for (int cx = 0; cx <= 7; ++cx)
+            for (int cz = 0; cz <= 7; ++cz) gen::placeNetherFortress(nether, cx, cz);
+        int bricks = 0, wart = 0;
+        for (int cx = 0; cx <= 7; ++cx)
+            for (int cz = 0; cz <= 7; ++cz) {
+                const Chunk* cc = nether.getChunk(cx, cz);
+                if (!cc) continue;
+                for (int x = 0; x < 16; ++x)
+                    for (int z = 0; z < 16; ++z)
+                        for (int y = 40; y < 100; ++y) {
+                            const std::string& n = stateDesc(cc->get(x, y, z)).name;
+                            if (n == "nether_bricks") ++bricks;
+                            else if (n == "nether_wart") ++wart;
+                        }
+            }
+        CHECK(bricks > 0, "nether fortress places nether brick pieces (bricks=%d)", bricks);
+        CHECK(wart > 0, "nether fortress plants nether wart in the stalk room (wart=%d)", wart);
+
+        // BedBlock.onUse outside the overworld: remove both halves, explode power 5
+        bool exploded = false; float power = 0.0f;
+        auto prev = entity::WorldHooks::explode;
+        entity::WorldHooks::explode = [&](entity::Entity*, double, double, double, float p) { exploded = true; power = p; };
+        nether.setBlock(3, 60, 3, blockState("red_bed", {{"facing", "north"}, {"part", "head"}}));
+        nether.setBlock(3, 60, 4, blockState("red_bed", {{"facing", "north"}, {"part", "foot"}}));
+        UseContext ctx; ctx.clicked = {3, 60, 3};
+        CHECK(useBlock(nether, ctx), "using a bed in the Nether consumes the click");
+        CHECK(exploded && power == 5.0f, "nether bed explodes with power 5 (power=%.1f)", power);
+        CHECK(stateDesc(nether.getBlock(3, 60, 3)).name != "red_bed" && stateDesc(nether.getBlock(3, 60, 4)).name != "red_bed",
+              "nether bed removes both halves");
+        entity::WorldHooks::explode = prev;
+
+        // SoulSandBlock.onEntityCollision: horizontal motion damped to 0.4
+        {
+            using namespace mc::entity;
+            struct Body : Entity { using Entity::Entity; };
+            World sand(99, Dimension::Overworld);
+            sand.ensureArea(0, 0, 0, 0);
+            for (int y = 60; y <= 70; ++y) sand.setBlock(1, y, 1, BlockId::Air);
+            sand.setBlock(1, 59, 1, blockState("soul_sand"));
+            EntityType bt; bt.name = "soulsand_body";
+            Body e(bt, &sand);
+            e.setPosition(1.5, 60.0, 1.5);
+            e.setMotion(1.0, 0.0, -1.0);
+            e.move(MoverType::Self, {0.0, 0.0, 0.0});
+            CHECK(std::abs(e.getMotion().x - 0.4) < 1e-9 && std::abs(e.getMotion().z + 0.4) < 1e-9,
+                  "soul sand damps horizontal motion x0.4 (x=%.3f z=%.3f)", e.getMotion().x, e.getMotion().z);
+        }
     }
 
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");

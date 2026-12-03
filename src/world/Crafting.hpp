@@ -25,6 +25,9 @@ struct Container {
     std::vector<ItemStack> items;
     int burn = 0, burnTotal = 0, cook = 0, cookTotal = 200;
     int cooldown = 0;   // hopper transfer delay / dispenser cooldown
+    // MonsterSpawnerLogic (v9): the spawned mob's registry name and the tick delay
+    std::string spawnType;
+    int spawnDelay = 20;
     int fuel = 0;       // brewing stand fuel
     int brew = 0;       // brewing stand progress
     int signal = 0;     // comparator output level

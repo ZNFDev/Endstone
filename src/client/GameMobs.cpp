@@ -24,6 +24,45 @@ constexpr size_t kMaxMobs = 400;
 }
 
 void Game::tickMobs() {
+    tickSpawners();
+    if (world_->dimension() != Dimension::Overworld) {  // the Nether: its own spawn tables, no per-chunk worldgen spawning
+        JavaRandom& rn = world_->random();
+        int netherMonsters = 0;
+        for (const auto& up : entities_) {
+            if (!up || up->removed) continue;
+            const auto* gm = dynamic_cast<const entity::GenericMobEntity*>(up.get());
+            const std::string n = up->getType().name;
+            if (n == "zombie_pigman" || n == "ghast" || n == "blaze" || n == "magma_cube" || (gm && entity::isMonster(gm->mobType()))) ++netherMonsters;
+        }
+        if (mobs_.size() + entities_.size() < kMaxMobs) {
+            const size_t before = mobs_.size();
+            entity::spawnNetherMonsters(*world_, math::floorInt(player_.x) >> 4, math::floorInt(player_.z) >> 4, player_.x, player_.z, rn, mobs_, netherMonsters);
+            convertMobs(before);
+        }
+        for (entity::Mob& m : mobs_) {  // same despawn rules as the overworld
+            if (!entity::isMonster(m.type) || m.dead()) continue;
+            const double d2 = (m.x - player_.x) * (m.x - player_.x) + (m.y - player_.y) * (m.y - player_.y) + (m.z - player_.z) * (m.z - player_.z);
+            if (d2 > 128.0 * 128.0) m.deathTime = 21;
+            else if (d2 > 32.0 * 32.0 && m.idle > 600 && rn.nextInt(800) == 0) m.deathTime = 21;
+        }
+        for (entity::Mob& m : mobs_) {
+            if (!world_->getChunk(math::floorInt(m.x) >> 4, math::floorInt(m.z) >> 4)) continue;
+            entity::MobEvents ev;
+            ev.playerTargetable = !creative_ && !dead_;
+            entity::tickMob(m, *world_, rn, player_.x, player_.y + player_.eyeHeight(), player_.z, ev);
+            for (const ItemStack& st : ev.drops) spawnDrop(st, m.x, m.y + 0.3, m.z, 0, 0.2, 0);
+            if (ev.playerDamage > 0) { hurt(ev.playerDamage); knockbackPlayer(m.x, m.z, 0.4); }
+            if (m.deathTime == 20 && m.health <= 0) {
+                for (const ItemStack& st : lootDrops("entities/" + std::string(entity::mobInfo(m.type).name), BlockId::Air, kNoItem, true, rn))
+                    spawnDrop(st, m.x, m.y + 0.5, m.z, rn.nextDouble() * 0.2 - 0.1, 0.2, rn.nextDouble() * 0.2 - 0.1);
+            }
+        }
+        tickEntities();
+        tickArrows();
+        mobs_.erase(std::remove_if(mobs_.begin(), mobs_.end(), [](const entity::Mob& m) { return m.deathTime >= 20; }), mobs_.end());
+        if (targetMob_ >= static_cast<int>(mobs_.size())) targetMob_ = -1;
+        return;
+    }
     // WorldEntitySpawner.performWorldGenSpawning for chunks generated since the last check
     if (time_ % 20 == 0) {
         for (const auto& [cp, chunk] : world_->chunks()) {
@@ -93,6 +132,44 @@ void Game::tickMobs() {
     tickArrows();
     mobs_.erase(std::remove_if(mobs_.begin(), mobs_.end(), [](const entity::Mob& m) { return m.deathTime >= 20; }), mobs_.end());
     if (targetMob_ >= static_cast<int>(mobs_.size())) targetMob_ = -1;
+}
+
+// MonsterSpawnerLogic.tick: one mob of the stored type every 20-80 ticks, four attempts of up to six nearby
+// same-kind mobs within 9.5 blocks; idle (delay reset) while no player is within 16 blocks.
+void Game::tickSpawners() {
+    if (!world_) return;
+    JavaRandom& r = world_->random();
+    std::vector<std::pair<BlockPos, Container>> active;
+    for (const auto& [key, entry] : world_->containers())
+        if (!entry.second.spawnType.empty()) active.push_back(entry);
+    for (auto& [pos, c] : active) {
+        const double dx = pos.x + 0.5 - player_.x, dz = pos.z + 0.5 - player_.z, dy = pos.y - player_.y;
+        if (dx * dx + dy * dy + dz * dz > 16.0 * 16.0) { c.spawnDelay = 20; world_->setContainer(pos, c); continue; }  // checkFriendlyMobs
+        if (c.spawnDelay > 0) { --c.spawnDelay; world_->setContainer(pos, c); continue; }
+        entity::MobType type;
+        if (!mobTypeByName(c.spawnType, type)) { c.spawnType.clear(); world_->setContainer(pos, c); continue; }
+        const entity::MobInfo& info = entity::mobInfo(type);
+        int spawned = 0;
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            int nearby = 0;
+            const double bx = pos.x + 0.5, by = pos.y + 0.5, bz = pos.z + 0.5;
+            for (const auto& up : entities_) {
+                if (!up || up->removed) continue;
+                if (std::string(up->getType().name) != c.spawnType) continue;
+                const double d2 = (up->posX - bx) * (up->posX - bx) + (up->posY - by) * (up->posY - by) + (up->posZ - bz) * (up->posZ - bz);
+                if (d2 < 9.5 * 9.5) ++nearby;
+            }
+            if (nearby >= 6) break;  // maxNearbyEntities
+            const double sx = pos.x + 0.5 + r.nextDouble() * 4.0 - r.nextDouble() * 4.0;
+            const double sy = pos.y + r.nextDouble() * 3.0 - r.nextDouble() * 3.0;
+            const double sz = pos.z + 0.5 + r.nextDouble() * 4.0 - r.nextDouble() * 4.0;
+            const entity::AxisAlignedBB box(sx, sy, sz, sx + info.width, sy + info.height, sz + info.width);
+            if (!entity::Entity::entitiesWithinBox(box.grow(0.2)).empty()) continue;  // entity.notColliding
+            if (spawnHostile(type, sx, sy, sz, r.nextFloat() * 360.0f)) ++spawned;
+        }
+        c.spawnDelay = 20 + r.nextInt(61);  // minSpawnDelay 20, maxSpawnDelay 80
+        world_->setContainer(pos, c);
+    }
 }
 
 // LivingEntity.knockBack: halve the old motion, push away from the attacker

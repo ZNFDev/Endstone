@@ -281,6 +281,7 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
         f *= f; f *= f;
         M = M * S((1.0f + f * 0.4f) * f1, (1.0f + f * 0.1f) / f1, (1.0f + f * 0.4f) * f1);
     }
+    if (m.type == MobType::Ghast) M = M * S(2.0f, 2.0f, 2.0f);  // GhastRenderer.preRenderCallback
     if (m.type == MobType::Husk) M = M * S(1.0625f, 1.0625f, 1.0625f);
     if (m.type == MobType::WitherSkeleton) M = M * S(1.2f, 1.2f, 1.2f);
     if (m.type == MobType::PolarBear) M = M * S(1.2f, 1.2f, 1.2f);  // PolarBearRenderer.preRenderCallback
@@ -401,10 +402,11 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
         case MobType::Drowned:
         case MobType::Stray:
         case MobType::WitherSkeleton:
+        case MobType::ZombiePigman:
         case MobType::Skeleton: {
-            const bool z = m.type == MobType::Zombie || m.type == MobType::Husk || m.type == MobType::Drowned;
+            const bool z = m.type == MobType::Zombie || m.type == MobType::Husk || m.type == MobType::Drowned || m.type == MobType::ZombiePigman;
             texture = m.type == MobType::Zombie ? "zombie/zombie" : m.type == MobType::Husk ? "zombie/husk" : m.type == MobType::Drowned ? "zombie/drowned" : m.type == MobType::Stray ? "skeleton/stray"
-                    : m.type == MobType::WitherSkeleton ? "skeleton/wither_skeleton" : "skeleton/skeleton";
+                    : m.type == MobType::WitherSkeleton ? "skeleton/wither_skeleton" : m.type == MobType::ZombiePigman ? "zombie_pigman" : "skeleton/skeleton";
             texH = z ? 64.0f : 32.0f;
             const float prog = m.swingProgress > 0 ? 1.0f - m.swingProgress : 0.0f;
             biped(parts, !z, {headPitch, headYaw, swing, swingAmt, ageT, prog, m.aggressive, z ? 1 : (m.aggressive ? 2 : 0)});
@@ -793,6 +795,33 @@ void drawMob(const entity::Mob& m, float alpha, float brightness) {
             parts.push_back({{{-4, 0, -4, 8, 37, 8, 96, 0, 0, true}}, {8, -13, 18}, {b, 0, 0}});
             parts.push_back({{{-4, 0, -4, 8, 37, 8, 64, 0}}, {-8, -13, -5}, {b, 0, 0}});
             parts.push_back({{{-4, 0, -4, 8, 37, 8, 64, 0, 0, true}}, {8, -13, -5}, {a, 0, 0}});
+            break;
+        }
+        case MobType::Ghast: {  // GhastModel: a 16-cube body with nine swaying tentacles, drawn at 2x
+            texture = m.aggressive ? "ghast/ghast_shooting" : "ghast/ghast";
+            texH = 64.0f;
+            parts.push_back({{{-8, 8, -8, 16, 16, 16, 0, 0}}, {0, 0, 0}, {0, 0, 0}});
+            static const int kLens[9] = {8, 13, 9, 11, 11, 10, 12, 9, 12};  // Java Random(1660L).nextInt(7)+8
+            for (int j = 0; j < 9; ++j) {
+                const float fx = ((((j % 3) - (j / 3 % 2) * 0.5f) + 0.25f) / 2.0f * 2.0f - 1.0f) * 5.0f;
+                const float fz = ((j / 3) / 2.0f * 2.0f - 1.0f) * 5.0f;
+                const float sway = 0.2f * std::sin(ageT * 0.3f + float(j)) + 0.4f;
+                parts.push_back({{{-1.0f, -float(kLens[j]), -1.0f, 2, kLens[j], 2, 0, 0}}, {fx, 8.0f, fz}, {-sway, 0, 0}});
+            }
+            break;
+        }
+        case MobType::Blaze: {  // BlazeModel: a head with three orbiting hoops of four rods each (12 rods, uv 0,16)
+            texture = "blaze";
+            parts.push_back({{{-4, -4, -4, 8, 8, 8, 0, 0}}, {0, 24, 0}, {headPitch, headYaw, 0}});
+            float f = ageT * kPi * -0.1f;
+            for (int i = 0; i < 4; ++i, ++f)
+                parts.push_back({{{-1, -8, -1, 2, 8, 2, 0, 16}}, {std::cos(f) * 9.0f, 24.0f - (-2.0f + std::cos((float(i * 2) + ageT) * 0.25f)), std::sin(f) * 9.0f}, {0, 0, 0}});
+            f = kPi / 4.0f + ageT * kPi * 0.03f;
+            for (int j = 4; j < 8; ++j, ++f)
+                parts.push_back({{{-1, -8, -1, 2, 8, 2, 0, 16}}, {std::cos(f) * 7.0f, 24.0f - (2.0f + std::cos((float(j * 2) + ageT) * 0.25f)), std::sin(f) * 7.0f}, {0, 0, 0}});
+            f = 0.47123894f + ageT * kPi * -0.05f;
+            for (int k = 8; k < 12; ++k, ++f)
+                parts.push_back({{{-1, -8, -1, 2, 8, 2, 0, 16}}, {std::cos(f) * 5.0f, 24.0f - (11.0f + std::cos((float(k) * 1.5f + ageT) * 0.5f)), std::sin(f) * 5.0f}, {0, 0, 0}});
             break;
         }
         case MobType::MagmaCube: {

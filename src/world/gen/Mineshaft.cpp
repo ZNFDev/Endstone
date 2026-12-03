@@ -136,6 +136,10 @@ public:
                 if (bb.contains({j2, l1, k2}) && getSkyBrightness(w, 1, 0, i2, bb)) {
                     spawnerPlaced_ = true;
                     w.setBlock(j2, l1, k2, kSpawner());  // cave spider spawner
+                    Container sc;
+                    sc.spawnType = "cave_spider";
+                    sc.spawnDelay = 20 + rand.nextInt(61);
+                    w.setContainer({j2, l1, k2}, sc);
                 }
             }
         }

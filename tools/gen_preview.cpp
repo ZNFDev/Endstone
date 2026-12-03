@@ -22,10 +22,10 @@ int main(int argc, char** argv) {
         for (const std::string& t : gen::unresolvedStructureStates()) printf("unresolved: %s\n", t.c_str());
         return 0;
     }
-    if (argc > 5 && std::string(argv[2]) == "--scan") {  // gen_preview <seed> --scan <x> <z> <radiusChunks> name...: generate + count blocks
+    if (argc > 5 && (std::string(argv[2]) == "--scan" || std::string(argv[2]) == "--scan-nether")) {  // gen_preview <seed> --scan[-nether] <x> <z> <radiusChunks> name...: generate + count blocks
         const int bx = atoi(argv[3]), bz = atoi(argv[4]), r = atoi(argv[5]);
         std::vector<std::string> names(argv + 6, argv + argc);
-        World w(seed);
+        World w(seed, std::string(argv[2]) == "--scan-nether" ? Dimension::Nether : Dimension::Overworld);
         for (int i = 0; i < 4000; ++i) w.updateLoading(bx >> 4, bz >> 4, r + 2, 100000.0);
         std::vector<int> counts(names.size());
         for (int cx = (bx >> 4) - r; cx <= (bx >> 4) + r; ++cx)

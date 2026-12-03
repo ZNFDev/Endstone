@@ -1722,8 +1722,16 @@ bool dungeon(Ctx& c, BlockPos pos) {
                 break;
             }
         }
-    if (b.spawner != BlockId::Air) w.setBlock(pos.x, pos.y, pos.z, b.spawner);
-    r.nextInt(4);  // spawner mob: skeleton, zombie, zombie, spider
+    if (b.spawner != BlockId::Air) {
+        w.setBlock(pos.x, pos.y, pos.z, b.spawner);
+        static const char* kSpawnerMobs[4] = {"skeleton", "zombie", "zombie", "spider"};  // the 1.14 dungeon roll
+        Container sc;
+        sc.spawnType = kSpawnerMobs[r.nextInt(4)];
+        sc.spawnDelay = 20 + r.nextInt(61);
+        w.setContainer(pos, sc);
+    } else {
+        r.nextInt(4);  // the roll is consumed either way so seeds keep matching
+    }
     return true;
 }
 

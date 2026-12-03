@@ -80,6 +80,7 @@ bool Game::mobTypeByName(const std::string& n, entity::MobType& out) {
         {"endermite", entity::MobType::Endermite}, {"guardian", entity::MobType::Guardian}, {"phantom", entity::MobType::Phantom},
         {"ravager", entity::MobType::Ravager}, {"magma_cube", entity::MobType::MagmaCube}, {"villager", entity::MobType::Villager},
         {"iron_golem", entity::MobType::IronGolem},
+        {"zombie_pigman", entity::MobType::ZombiePigman}, {"ghast", entity::MobType::Ghast}, {"blaze", entity::MobType::Blaze},
     };
     for (const auto& [name, type] : kNames)
         if (n == name) { out = type; return true; }
@@ -210,7 +211,13 @@ void Game::startWorld() {
     menu_ = Menu::None;
     loadingPhase();
     if (hasSave) loadWorld(path);  // exact player state, inventory, edits, containers and entities
-    if (cfg_.testNether && dimension_ == Dimension::Overworld) switchDimension(Dimension::Nether);
+    if ((cfg_.testNether || cfg_.testFortress) && dimension_ == Dimension::Overworld) switchDimension(Dimension::Nether);
+    if (cfg_.testFortress && cfg_.hasSpawn && dimension_ == Dimension::Nether) {  // fortress QA: camera goes where --spawn says
+        player_.teleport(cfg_.spawnX + 0.5, cfg_.hasSpawnY ? cfg_.spawnY + 0.0 : player_.y, cfg_.spawnZ + 0.5);
+        player_.yaw = cfg_.yaw;
+        player_.pitch = cfg_.pitch;
+        player_.flying = cfg_.fly;
+    }
     if (cfg_.testPortal || cfg_.testTravel) buildDevPortal();
     if (cfg_.testTravel && overworldPortalValid_) {
         player_.teleport(overworldPortal_.x + 0.5, overworldPortal_.y + 1.0, overworldPortal_.z + 0.5);
@@ -300,10 +307,15 @@ void Game::loadingPhase() {
     }
 
     if (world_->dimension() == Dimension::Nether) {
-        const BlockPos portal = ensurePortal(*world_, sx, 40, sz, true);
-        netherPortal_ = portal; netherPortalValid_ = true;
-        player_.teleport(portal.x + 0.5, portal.y + 1.0, portal.z + 0.5);
-        spawnPos_ = {portal.x, portal.y + 1, portal.z};
+        if (cfg_.hasSpawn) {  // QA starts can name a spot instead of the arrival portal
+            player_.teleport(sx + 0.5, cfg_.hasSpawnY ? cfg_.spawnY + 0.0 : 64.0, sz + 0.5);
+            spawnPos_ = {sx, math::floorInt(player_.y), sz};
+        } else {
+            const BlockPos portal = ensurePortal(*world_, sx, 40, sz, true);
+            netherPortal_ = portal; netherPortalValid_ = true;
+            player_.teleport(portal.x + 0.5, portal.y + 1.0, portal.z + 0.5);
+            spawnPos_ = {portal.x, portal.y + 1, portal.z};
+        }
     } else {
         int y = kChunkHeight - 1;
         while (y > 0 && !blockInfo(world_->getBlock(sx, y, sz)).collidable) --y;
@@ -396,7 +408,7 @@ void Game::tick() {
     particles::tick(kTickSeconds);
     if (dimension_ == Dimension::Overworld) tickDrops();
     tickTileEntities();
-    if (dimension_ == Dimension::Overworld) tickMobs();
+    tickMobs();
     if (world_) {  // pressure plates read the positions of the player, mobs and item entities
         std::vector<mc::BlockPos> occupied;
         occupied.push_back({math::floorInt(player_.x), math::floorInt(player_.y), math::floorInt(player_.z)});

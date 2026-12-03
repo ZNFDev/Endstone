@@ -194,10 +194,12 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
 - Dungeons: spawners spawn nothing yet. Coral picks from the block tags in their JSON order (vanilla's tag order is a
   hash order).
 - Liquids flow, but the full vanilla flow scheduler (waterlogged spread, infinite sources) is simplified.
-- **The Nether is playable** (terrain, lava sea, caves, glowstone/quartz/springs, portals and dimension travel), but
-  its mobs, fortresses/bastions, nether wart/farming and the End are not ported yet. Also missing: raids,
+- **The Nether is playable** (terrain, lava sea, caves, glowstone/quartz/springs, portals and dimension travel),
+  including its mobs (zombie pigmen, ghasts, blazes, wither skeletons, cave spiders, magma cubes), fortress
+  generation with blaze spawners and nether wart rooms, nether wart growth on soul sand, bed explosions outside the
+  overworld and soul sand's 0.4x horizontal motion damping. Bastions are not ported yet, and the End, raids,
   boats/minecarts, most remaining passive mobs (cat, snow golem, wandering trader, parrot, fox, bee...), commands,
-  advancements and statistics.
+  advancements and statistics are still missing.
 - No multiplayer/networking. World saving is single-player and stores player edits rather than whole chunks.
 - Pack JSON models (`blockstates/` + `models/`: parents, texture variables, element/face uv, uv rotation, element
   rotation with rescale, cullface, tintindex, shade, variant x/y rotation, multipart) are used for the newer blocks:
@@ -217,11 +219,13 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
 
 ## Status
 
-- **Overall completion**: ~72%
+- **Overall completion**: ~75%
 - **Overworld survival**: ~92%
 - **Phase 6 added**: the Nether dimension — vanilla density/surface generation, netherrack caves and the y≤31 lava
   sea (NetherCaveWorldCarver), lava springs, glowstone/quartz/fire decoration, obsidian portals with flint-and-steel
-  ignition and 8:1 coordinate travel, dimension-aware sky/fog/lighting, and save format v8 (active dimension,
-  per-dimension player state/edits, portal cooldown).
-- **Next phases**: End dimension, Nether mobs/structures/farming, transportation (boats/minecarts/rails), multiplayer,
-  performance/polish.
+  ignition and 8:1 coordinate travel, dimension-aware sky/fog/lighting, its hostile mobs and spawning rules
+  (fortress-only blaze/wither skeleton/skeleton/magma cube table), the full 12-piece nether fortress (bridges,
+  corridors, stairs, throne room with blaze spawner, nether wart room, chest corridors), nether wart growth on soul
+  sand, soul sand damping and nether bed explosions. Save format v9 adds mob spawner type/delay to containers
+  (format v8 added the active dimension, per-dimension player state/edits and portal cooldown).
+- **Next phases**: End dimension, bastions, transportation (boats/minecarts/rails), multiplayer, performance/polish.

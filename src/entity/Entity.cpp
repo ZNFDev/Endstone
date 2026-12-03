@@ -10,14 +10,6 @@ namespace mc::entity {
 
 namespace { std::atomic<int> g_nextEntityId{0}; }
 
-std::function<Entity*(const Entity&)> WorldHooks::closestPlayer;
-std::function<bool()> WorldHooks::isDaytime;
-std::function<void(std::unique_ptr<Entity>)> WorldHooks::addEntity;
-std::function<void(const ItemStack&, double, double, double)> WorldHooks::dropItem;
-std::function<void(Entity*, double, double, double, float)> WorldHooks::explode;
-std::function<std::vector<Entity*>()> WorldHooks::allEntities;
-int WorldHooks::difficultyId = 2;
-
 Entity::Entity(const EntityType& type, World* w)
     : world(w), type_(&type), entityId_(++g_nextEntityId), rand_(std::random_device{}()), size_(type.getSize()) {
     fire_ = -getFireImmuneTicks();
@@ -216,6 +208,10 @@ void Entity::move(MoverType type, Vec3d pos) {
         const BlockId below = world->getBlock(bx, by - 1, bz);
         const BlockInfo& bi = blockInfo(below);
         if (isA(bi, "FenceBlock") || isA(bi, "WallBlock") || isA(bi, "FenceGateBlock")) { state = below; --by; }
+    }
+    if (stateDesc(state).name == "soul_sand") {  // SoulSandBlock.onEntityCollision: motion.mul(0.4, 1, 0.4)
+        const Vec3d m0 = getMotion();
+        setMotion(m0.x * 0.4, m0.y, m0.z * 0.4);
     }
     updateFallState(v.y, onGround, state);
     const Vec3d m = getMotion();

@@ -7,6 +7,7 @@
 #include <map>
 
 #include "world/gen/Features.hpp"
+#include "world/gen/NetherFortress.hpp"
 #include "world/Redstone.hpp"
 
 namespace mc {
@@ -160,6 +161,7 @@ void World::decorate(int cx, int cz) {
     if (dimension_ == Dimension::Nether) {
         if (Chunk* c = getChunk(cx, cz)) carvers_.carveNether(*c);
         netherGenerator_.decorate(*this, cx, cz);
+        gen::placeNetherFortress(*this, cx, cz);  // FortressStructure: bridges carve their own airspace
     }
     else gen::decorateChunk(*this, seed_, cx, cz);
     inDecoration_ = false;

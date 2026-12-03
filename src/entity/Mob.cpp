@@ -7,6 +7,7 @@
 #include "world/BlockBehaviour.hpp"
 #include "world/Fluids.hpp"
 #include "world/World.hpp"
+#include "world/gen/NetherFortress.hpp"
 
 namespace mc::entity {
 
@@ -186,6 +187,7 @@ bool isMonster(MobType t) {
         case MobType::Pillager: case MobType::Evoker: case MobType::Vex: case MobType::Illusioner:
         case MobType::CaveSpider: case MobType::ZombieVillager: case MobType::Silverfish: case MobType::Endermite:
         case MobType::Guardian: case MobType::Phantom: case MobType::Ravager: case MobType::MagmaCube:
+        case MobType::ZombiePigman: case MobType::Ghast: case MobType::Blaze:
             return true;
         default: return false;
     }
@@ -246,6 +248,9 @@ const MobInfo& mobInfo(MobType t) {
         {"magma_cube", 0.7f, 0.7f, 4, 0.3f, 16.0f},
         {"villager", 0.6f, 1.95f, 20, 0.3f, 16.0f},
         {"iron_golem", 1.4f, 2.7f, 100, 0.25f, 16.0f},
+        {"zombie_pigman", 0.6f, 1.95f, 20, 0.23f, 1.0f},
+        {"ghast", 4.0f, 4.0f, 10, 0.1f, 1.0f},
+        {"blaze", 0.6f, 1.8f, 20, 0.23f, 1.0f},
     };
     return kInfo[static_cast<int>(t)];
 }
@@ -631,6 +636,60 @@ void spawnMonsters(const World& w, int pcx, int pcz, double px, double pz, JavaR
     for (int i = 0; i < group; ++i) {
         const int sx = x + (i ? r.nextInt(5) - r.nextInt(5) : 0), sz = z + (i ? r.nextInt(5) - r.nextInt(5) : 0);
         if (blockInfo(w.getBlock(sx, y, sz)).collidable || blockInfo(w.getBlock(sx, y + 1, sz)).collidable || !blockInfo(w.getBlock(sx, y - 1, sz)).opaque) continue;
+        Mob m;
+        m.type = t;
+        m.x = m.prevX = sx + 0.5; m.y = m.prevY = y; m.z = m.prevZ = sz + 0.5;
+        m.health = mobInfo(t).maxHealth;
+        m.bodyYaw = m.prevBodyYaw = m.headYaw = r.nextFloat() * 360.0f;
+        mobs.push_back(m);
+    }
+}
+
+void spawnNetherMonsters(const World& w, int pcx, int pcz, double px, double pz, JavaRandom& r, std::vector<Mob>& mobs, int monsterCount) {
+    int monsters = std::max(0, monsterCount);
+    if (monsters >= 70) return;
+    const int cx = pcx + r.nextInt(17) - 8, cz = pcz + r.nextInt(17) - 8;
+    if (!w.getChunk(cx, cz)) return;
+    const int x = cx * 16 + r.nextInt(16), z = cz * 16 + r.nextInt(16);
+    const double d2 = (x + 0.5 - px) * (x + 0.5 - px) + (z + 0.5 - pz) * (z + 0.5 - pz);
+    if (d2 < 24.0 * 24.0 || d2 > 128.0 * 128.0) return;
+    const int y = 1 + r.nextInt(127);
+    if (blockInfo(w.getBlock(x, y, z)).collidable) return;
+    if (fluidState(w.getBlock(x, y, z)).type == FluidType::Lava) return;  // never inside the lava sea
+    const std::string floor = stateDesc(w.getBlock(x, y - 1, z)).name;
+    // WorldEntitySpawner checks the structure first: a fortress position uses FortressStructure.getSpawnList
+    const bool fortress = floor == "nether_bricks" && gen::insideFortress(w, x, y, z);
+    if (!fortress && floor != "netherrack") return;  // the nether spawn floor
+    MobType t;
+    int group = 1;
+    if (fortress) {  // blaze 10 (2-3), pigman 5 (4-4), wither skeleton 8 (5-5), skeleton 2 (5-5), magma cube 3 (4-4)
+        static const struct { MobType type; int weight, min, max; } kFortress[] = {
+            {MobType::Blaze, 10, 2, 3}, {MobType::ZombiePigman, 5, 4, 4}, {MobType::WitherSkeleton, 8, 5, 5},
+            {MobType::Skeleton, 2, 5, 5}, {MobType::MagmaCube, 3, 4, 4},
+        };
+        int roll = r.nextInt(28);
+        for (const auto& e : kFortress) {
+            roll -= e.weight;
+            if (roll < 0) {
+                t = e.type;
+                group = e.min + (e.max > e.min ? r.nextInt(e.max - e.min + 1) : 0);
+                break;
+            }
+        }
+    } else {
+        // creature list: ghast 10 of 15, zombie pigman 5; the magma cube is the weight-1 monster slot
+        t = r.nextInt(15) < 10 ? MobType::Ghast : MobType::ZombiePigman;
+        if (r.nextInt(15) == 0) t = MobType::MagmaCube;
+        group = t == MobType::Ghast ? 1 : 4;
+    }
+    const int need = t == MobType::Ghast ? 4 : 2;  // ghasts are 4x4x4
+    for (int dy = 0; dy < need; ++dy)
+        if (blockInfo(w.getBlock(x, y + dy, z)).collidable) return;
+    for (int i = 0; i < group; ++i) {
+        const int sx = x + (i ? r.nextInt(5) - r.nextInt(5) : 0), sz = z + (i ? r.nextInt(5) - r.nextInt(5) : 0);
+        bool clear = !blockInfo(w.getBlock(sx, y, sz)).collidable && blockInfo(w.getBlock(sx, y - 1, sz)).opaque;
+        for (int dy = 1; dy < need && clear; ++dy) clear = !blockInfo(w.getBlock(sx, y + dy, sz)).collidable;
+        if (!clear) continue;
         Mob m;
         m.type = t;
         m.x = m.prevX = sx + 0.5; m.y = m.prevY = y; m.z = m.prevZ = sz + 0.5;

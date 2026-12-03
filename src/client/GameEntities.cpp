@@ -18,6 +18,10 @@
 #include "entity/monster/IllusionerEntity.hpp"
 #include "entity/monster/StrayEntity.hpp"
 #include "entity/monster/WitherSkeletonEntity.hpp"
+#include "entity/monster/CaveSpiderEntity.hpp"
+#include "entity/monster/ZombiePigmanEntity.hpp"
+#include "entity/monster/GhastEntity.hpp"
+#include "entity/monster/BlazeEntity.hpp"
 #include "entity/passive/BatEntity.hpp"
 #include "entity/passive/MooshroomEntity.hpp"
 #include "entity/passive/RabbitEntity.hpp"
@@ -200,6 +204,16 @@ bool Game::spawnHostile(MobType type, double x, double y, double z, float yaw) {
         }
         case MobType::Creeper: e = entity::spawn<entity::CreeperEntity>(world_.get()); break;
         case MobType::Spider: e = entity::spawn<entity::SpiderEntity>(world_.get()); break;
+        case MobType::CaveSpider: e = entity::spawn<entity::CaveSpiderEntity>(world_.get()); break;
+        case MobType::MagmaCube: {
+            auto mg = entity::spawn<entity::MagmaCubeEntity>(world_.get());
+            mg->setSlimeSize(1 << world_->random().nextInt(3), true);
+            e = std::move(mg);
+            break;
+        }
+        case MobType::ZombiePigman: e = entity::spawn<entity::ZombiePigmanEntity>(world_.get()); break;
+        case MobType::Ghast: e = entity::spawn<entity::GhastEntity>(world_.get()); break;
+        case MobType::Blaze: e = entity::spawn<entity::BlazeEntity>(world_.get()); break;
         default: return spawnGenericMob(type, x, y, z, yaw, world_.get(), entities_);
     }
     e->setLocationAndAngles(x, y, z, yaw, 0.0f);
@@ -214,7 +228,6 @@ void Game::tickEntities() {
     playerProxy_->syncFrom(player_.x, player_.y, player_.z, player_.onGround, player_.yaw, player_.pitch);
     playerProxy_->setHealth(health_);  // the game owns health; the proxy carries the potion effects acting on it
     playerProxy_->tickWindow();
-    if (world_->dimension() != Dimension::Overworld) return;  // no nether mobs yet; keep overworld entities frozen
     if (playerProxy_->getHealth() > health_) health_ = playerProxy_->getHealth();  // regeneration healed the proxy
     player_.speedScale = float(playerProxy_->getAttribute(entity::attr::MOVEMENT_SPEED)->value() / 0.1);
     playerProxy_->getItemInSlot(0) = inv_[selected_];  // what the player holds tempts animals
@@ -272,6 +285,7 @@ static entity::Mob viewOf(const Entity& e, float alpha) {
     m.swingProgress = le.swingProgress > 0.0f ? 1.0f - le.swingProgress : 0.0f;  // the renderer counts down from 1
     if (const auto* mob = dynamic_cast<const entity::MobEntity*>(&e)) m.aggressive = mob->aggressive;
     if (const auto* en = dynamic_cast<const entity::EndermanEntity*>(&e)) m.aggressive = en->isScreaming();
+    if (const auto* gh = dynamic_cast<const entity::GhastEntity*>(&e)) m.aggressive = gh->isAttacking();
     if (const auto* il = dynamic_cast<const entity::AbstractIllagerEntity*>(&e)) m.armPose = static_cast<int>(il->getArmPose());
     if (const auto* il = dynamic_cast<const entity::IllusionerEntity*>(&e)) {  // IllusionerRenderer: ghost copies while invisible
         m.invisible = il->isInvisible();

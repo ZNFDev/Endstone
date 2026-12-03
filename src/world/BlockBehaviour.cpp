@@ -9,6 +9,7 @@
 #include <string>
 
 #include "world/World.hpp"
+#include "entity/Entity.hpp"
 
 namespace mc {
 
@@ -478,6 +479,17 @@ bool useBlock(World& w, const UseContext& c) {
         if (bites >= 6) set(pos, BlockId::Air);
         else set(pos, withProperty(s, "bites", std::to_string(bites + 1)));
         return true;
+    }
+    if (isA(b, "BedBlock")) {  // BedBlock.onUse: a bed used outside the overworld explodes (power 5, causes fire)
+        if (w.dimension() != Dimension::Overworld) {
+            const int facing = faceFromName(propertyOf(s, "facing"));
+            const BlockPos other = offset(pos, opposite(facing));
+            set(pos, BlockId::Air);
+            if (nameOf(get(w, other)) == n) set(other, BlockId::Air);
+            if (entity::WorldHooks::explode) entity::WorldHooks::explode(nullptr, pos.x + 0.5, pos.y + 0.5, pos.z + 0.5, 5.0f);
+            return true;
+        }
+        return false;  // sleeping itself arrives with the bed use port
     }
     return false;
 }

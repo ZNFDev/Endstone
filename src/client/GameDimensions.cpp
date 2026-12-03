@@ -45,6 +45,10 @@ void Game::switchDimension(Dimension target) {
     std::swap(world_, otherWorld_);
     dimension_ = target;
 
+    entities_.clear();  // entity lists are per-world in vanilla; ours are not saved for the inactive dimension
+    mobs_.clear();
+    drops_.clear();
+    arrows_.clear();
     renderer_.reset();
     const int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 4);
     renderer_ = std::make_unique<WorldRenderer>(*world_, atlas_->texture(), threads);

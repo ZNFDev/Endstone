@@ -22,7 +22,7 @@ using saveio::Reader;
 using saveio::Writer;
 
 constexpr char kMagic[8] = {'M', 'C', 'P', 'P', 'W', 'L', 'D', '1'};
-constexpr uint32_t kVersion = 8;
+constexpr uint32_t kVersion = 9;
 
 void writeItem(Writer& w, const ItemStack& s) {
     w.u16(s.id); w.i32(s.count); w.i32(s.damage);
@@ -193,6 +193,7 @@ bool Game::saveWorld(const std::string& path) const {
         for (const ItemStack& s : entry.second.items) writeItem(w, s);
         w.i32(entry.second.burn); w.i32(entry.second.burnTotal); w.i32(entry.second.cook); w.i32(entry.second.cookTotal);
         w.i32(entry.second.cooldown); w.i32(entry.second.fuel); w.i32(entry.second.brew); w.i32(entry.second.signal);
+        w.str(entry.second.spawnType); w.i32(entry.second.spawnDelay);
     }
 
     w.u32(static_cast<uint32_t>(mobs_.size()));
@@ -223,6 +224,7 @@ bool Game::saveWorld(const std::string& path) const {
         for (const ItemStack& s : entry.second.items) writeItem(w, s);
         w.i32(entry.second.burn); w.i32(entry.second.burnTotal); w.i32(entry.second.cook); w.i32(entry.second.cookTotal);
         w.i32(entry.second.cooldown); w.i32(entry.second.fuel); w.i32(entry.second.brew); w.i32(entry.second.signal);
+        w.str(entry.second.spawnType); w.i32(entry.second.spawnDelay);
     }
     const bool otherVisited = dimension_ == Dimension::Overworld ? netherInitialized_ : overworldInitialized_;
     const DimensionPlayerState& otherState = dimension_ == Dimension::Overworld ? netherPlayer_ : overworldPlayer_;
@@ -295,6 +297,7 @@ bool Game::loadWorld(const std::string& path) {
         for (uint32_t j = 0; j < n; ++j) c.items[j] = readItem(r);
         c.burn = r.i32(); c.burnTotal = r.i32(); c.cook = r.i32(); c.cookTotal = r.i32();
         if (version >= 4) { c.cooldown = r.i32(); c.fuel = r.i32(); c.brew = r.i32(); c.signal = r.i32(); }
+        if (version >= 9) { c.spawnType = r.str(); c.spawnDelay = r.i32(); }
         world_->setContainer(p, c);
     }
 
@@ -385,6 +388,7 @@ bool Game::loadWorld(const std::string& path) {
             for (uint32_t j = 0; j < n; ++j) c.items[j] = readItem(r);
             c.burn = r.i32(); c.burnTotal = r.i32(); c.cook = r.i32(); c.cookTotal = r.i32();
             c.cooldown = r.i32(); c.fuel = r.i32(); c.brew = r.i32(); c.signal = r.i32();
+            if (version >= 9) { c.spawnType = r.str(); c.spawnDelay = r.i32(); }
             otherWorld_->setContainer(p, c);
         }
         DimensionPlayerState otherState;

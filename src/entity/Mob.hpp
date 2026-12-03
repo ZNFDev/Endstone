@@ -21,6 +21,8 @@ enum class MobType : uint8_t {
     // phase 3: the rest of the overworld
     Wolf, Ocelot, Horse, Donkey, Mule, Llama, Panda, PolarBear, Dolphin, Turtle, Pufferfish, TropicalFish,
     CaveSpider, ZombieVillager, Silverfish, Endermite, Guardian, Phantom, Ravager, MagmaCube, Villager, IronGolem,
+    // phase 6b: the Nether
+    ZombiePigman, Ghast, Blaze,
     MobTypeCount
 };
 
@@ -83,6 +85,8 @@ bool isWaterMob(MobType t);
 bool isMonster(MobType t);
 // WorldEntitySpawner for monsters: dark places (night sky or caves) at least 24 blocks away; cap 70
 void spawnMonsters(const World& w, int pcx, int pcz, double px, double pz, JavaRandom& r, std::vector<Mob>& mobs, int monsterCount = -1);
+// NetherBiome creature/monster lists: ghast 10, zombie pigman 5, magma cube 1
+void spawnNetherMonsters(const World& w, int pcx, int pcz, double px, double pz, JavaRandom& r, std::vector<Mob>& mobs, int monsterCount = -1);
 // SwordItem / ToolItem attack damage (hand 1)
 float attackDamage(ItemId held);
 
