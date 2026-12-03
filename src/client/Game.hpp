@@ -29,65 +29,6 @@
 
 namespace mc::client {
 
-struct GameConfig {
-    int64_t seed = 0;
-    bool seedGiven = false;
-    int renderDistance = 8;
-    int width = 1280, height = 720;
-    std::string screenshotPath;   // if set: render `frames` frames, save a PNG and exit
-    int frames = 30;
-    float yaw = 0, pitch = 15;
-    bool yawGiven = false;
-    int startTime = 1000;         // ticks; 0 = sunrise, 6000 = noon
-    bool hasSpawn = false;
-    int spawnX = 0, spawnZ = 0;
-    bool hasSpawnY = false;
-    int spawnY = 0;               // exact feet height (otherwise: standing on the ground)
-    bool fly = false;
-    std::string assets;           // path of the unpacked resource pack (default: search ./assets)
-    std::string worldName;        // save folder name (default: "New World")
-    bool testInventory = false;   // dev: open the creative inventory at start (screenshots)
-    bool testSurvivalInventory = false;  // dev: open the survival inventory at start (screenshots)
-    int testInventoryRow = 0;     // dev: first inventory row shown
-    float gamma = 0.0f;           // brightness option (G cycles it in game)
-    bool testEdit = false;        // dev: break 3 blocks ahead during a screenshot run
-    bool testBuild = false;       // dev: build a showcase of placed blocks in front of the player (screenshots)
-    bool testFluids = false;      // dev: water and lava sources on terraces in front of the player
-    bool testGrowth = false;      // dev: a small farm (crops, saplings, cane, cactus, stems, bamboo)
-    int fastTicks = 0;            // dev: world ticks to run right after building a test scene
-    double raise = 0;
-    bool creative = false;        // game mode (F4 toggles)
-    bool directStart = false;
-    int thirdPerson = 0;          // dev: start in third person (1 back, 2 front)     // skip the title screen (command-line world / screenshot runs)
-    std::string menu;             // dev: open this screen ("title", "options", "video", "controls", "create", "pause")
-    std::string testContainer;    // dev: place this container block in front of the player, fill it and open it
-    bool testSurvival = false;
-    bool testBoom = false;        // dev: an explosion and an arrow in front of the player
-    bool testHostile = false;     // dev: a zombie, skeleton, creeper and spider in front of the player
-    bool testIllusioner = false;  // dev: an invisible illusioner with its four mirror copies in front of the player
-    std::string testMob;          // dev: spawn this one mob ("zombie", "cow", ...) on a stone pad in front of the player
-    float testMobDist = 4.5f;     // dev: distance of the --test-mob subject
-    float testMobYaw = 0.0f;      // dev: extra yaw on the --test-mob subject for side profile QA
-    bool testMobs = false;        // dev: one of each animal in front of the player
-    bool testDrops = false;       // dev: dropped item entities of blocks and flat items in front of the player
-    bool testFangs = false;       // dev: evoker fangs biting in front of the player
-    bool testGear = false;        // dev: worn-out tools, full diamond armour and food for survival QA
-    bool testVoid = false;        // dev: drop the player into the void to QA void damage / respawn
-    bool testDeath = false;       // dev: kill the player to QA the death screen and cause
-    bool testParticles = false;   // dev: particle burst in front of the player
-    bool testRedstone = false;    // dev: lever -> wire -> lamp circuit
-    bool testTrade = false;       // dev: villager with the trading screen open
-    bool testTile = false;        // dev: double chest, hopper and dispenser with the chest GUI open
-    bool testEnchant = false;     // dev: enchanting table, anvil, grindstone and brewing stand
-    bool testNether = false;      // dev: start in the Nether (dimension / portal QA)
-    bool testFortress = false;    // dev: start in the Nether with the terrain untouched (fortress QA)
-    bool testEnd = false;         // dev: start in the End (dimension / island QA)
-    bool testEndPortal = false;   // dev: build a lit stronghold portal and step through it
-    bool testPortal = false;      // dev: build an obsidian portal frame in front of the player
-    bool testTravel = false;      // dev: stand in the test portal long enough to travel (portal QA)
-    std::string holdItem;         // dev: put this item in the selected hotbar slot (hand rendering screenshots)
-};
-
 // Top-level application: owns the window, world, renderer and player, runs the main loop.
 class Game {
 public:
@@ -97,7 +38,7 @@ public:
 
     // ---- world persistence (GameSave.cpp) ----
     std::string savePath() const;                 // saves/<world name>/level.dat
-    bool saveWorld(const std::string& path) const;
+    bool saveWorld(const std::string& path);
     bool loadWorld(const std::string& path);
     // Reads just enough of a save to pick the world seed and spawn before the World is constructed.
     static bool peekSave(const std::string& path, int64_t& seed, double& x, double& y, double& z, int64_t& time,
@@ -208,7 +149,7 @@ private:
         double x, y, z, prevX, prevY, prevZ, vx, vy, vz;
         float yaw = 0, pitch = 0;
         int age = 0;
-        bool inGround = false;
+        bool inGround = false, playerShot = false;
     };
     std::vector<Arrow> arrows_;
     RenderTexture2D handRT_{};  // the hand is drawn into its own buffer so it never clips into the world
@@ -250,6 +191,20 @@ private:
     BlockPos overworldPortal_{}, netherPortal_{};
     bool overworldPortalValid_ = false, netherPortalValid_ = false;
     bool dimensionInitialized_[3] = {false, false, false};
+    bool endDragonDefeated_ = false, pendingDragonDeath_ = false;
+    float endDragonHealth_ = 200;
+    unsigned endCrystalMask_ = 1023;
+    int endGatewayIndex_ = 0, endDeathTicks_ = 0;
+    std::vector<std::pair<BlockPos, BlockPos>> endGateways_;
+    void ensureDragonFight();
+    void syncDragonFight();
+    void processDragonDeath();
+    void tickDragonFight();
+    void spawnEndGateway();
+    bool travelEndGateway();
+    void setupDragonQA();
+    bool placePodiumCrystal(BlockPos p);
+    void restartDragonFight();
     void switchDimension(Dimension target);
     bool activateEndPortal(BlockPos clicked);
     void buildDevEndPortal();

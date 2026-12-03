@@ -22,7 +22,7 @@ using saveio::Reader;
 using saveio::Writer;
 
 constexpr char kMagic[8] = {'M', 'C', 'P', 'P', 'W', 'L', 'D', '1'};
-constexpr uint32_t kVersion = 10;
+constexpr uint32_t kVersion = 11;
 
 void writeItem(Writer& w, const ItemStack& s) {
     w.u16(s.id); w.i32(s.count); w.i32(s.damage);
@@ -106,6 +106,25 @@ void writeEntity(Writer& w, const entity::Entity& e) {
     } else w.u32(0xffffffffu);
 }
 
+// A non-villager writes the sentinel. For villagers the first word is the profession string length.
+bool readEntityExtras(Reader& r, entity::VillagerEntity* villager) {
+    const uint32_t length = r.u32();
+    if (length == 0xffffffffu) return r.good();
+    if (!r.good() || length > r.size - r.pos) return false;
+    std::string profession(length, char(0));
+    r.raw(profession.data(), length);
+    r.i32();  // level
+    if (villager) villager->setProfession(profession);
+    const auto offers = r.u32();
+    for (uint32_t i = 0; i < offers && r.good(); ++i) {
+        const int uses = r.i32();
+        if (villager && i < villager->offers().size()) villager->offers()[i].uses = uses;
+    }
+    const auto gossip = r.u32();
+    for (uint32_t i = 0; i < gossip && r.good(); ++i) { r.i32(); r.i32(); }
+    return r.good();
+}
+
 std::string sanitize(const std::string& name) {
     std::string out;
     for (char c : name) {
@@ -143,11 +162,13 @@ bool Game::peekSave(const std::string& path, int64_t& seed, double& x, double& y
     r.i32(); r.i32(); r.f32(); r.f32();  // food, timer, saturation, exhaustion
     r.i32(); r.i32(); r.i32(); r.i32(); r.f32();  // air, fire, invulnerable, hurt, fall distance
     r.i32(); r.i32();              // selected, craft size
+    if (version >= 6) { r.i32(); r.i32(); }  // experience precedes the player position
     x = r.f64(); y = r.f64(); z = r.f64();
     return r.good();
 }
 
-bool Game::saveWorld(const std::string& path) const {
+bool Game::saveWorld(const std::string& path) {
+    syncDragonFight();
     if (!world_) return false;
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
@@ -198,8 +219,9 @@ bool Game::saveWorld(const std::string& path) const {
 
     w.u32(static_cast<uint32_t>(mobs_.size()));
     for (const entity::Mob& m : mobs_) writeMob(w, m);
-    w.u32(static_cast<uint32_t>(entities_.size()));
-    for (const auto& up : entities_) if (up && !up->removed) writeEntity(w, *up);
+    auto saveEntity = [](const auto& e) { return e && !e->removed && e->getType().serializable; };
+    w.u32(static_cast<uint32_t>(std::count_if(entities_.begin(), entities_.end(), saveEntity)));
+    for (const auto& up : entities_) if (saveEntity(up)) writeEntity(w, *up);
     w.u32(static_cast<uint32_t>(drops_.size()));
     for (const Drop& d : drops_) {
         writeItem(w, d.stack);
@@ -209,7 +231,7 @@ bool Game::saveWorld(const std::string& path) const {
     w.u32(static_cast<uint32_t>(arrows_.size()));
     for (const Arrow& a : arrows_) {
         w.f64(a.x); w.f64(a.y); w.f64(a.z); w.f64(a.prevX); w.f64(a.prevY); w.f64(a.prevZ);
-        w.f64(a.vx); w.f64(a.vy); w.f64(a.vz); w.f32(a.yaw); w.f32(a.pitch); w.i32(a.age); w.boolean(a.inGround);
+        w.f64(a.vx); w.f64(a.vy); w.f64(a.vz); w.f32(a.yaw); w.f32(a.pitch); w.i32(a.age); w.boolean(a.inGround); w.boolean(a.playerShot);
     }
 
     // v10: every inactive dimension's visited flag, last player state, edits and containers.
@@ -236,6 +258,15 @@ bool Game::saveWorld(const std::string& path) const {
         }
     }
     w.i32(portalCooldown_);  // Entity.portalCooldown is persisted; without it a reload inside a portal bounces back
+    w.boolean(endDragonDefeated_);
+    w.f32(endDragonHealth_);
+    w.i32(endGatewayIndex_);
+    w.u32(static_cast<uint32_t>(endGateways_.size()));
+    for (const auto& pair : endGateways_) for (const auto& p : {pair.first, pair.second}) {
+        w.i32(p.x); w.i32(p.y); w.i32(p.z);
+    }
+    w.u16(endCrystalMask_);
+    w.i32(endDeathTicks_);
     return w.writeFile(path);
 }
 
@@ -310,8 +341,8 @@ bool Game::loadWorld(const std::string& path) {
     const uint32_t nEntities = r.u32();
     for (uint32_t i = 0; i < nEntities; ++i) {
         const std::string name = r.str();
-        const double px = r.f64(), py = r.f64(), pz = r.f64();
         const double ox = r.f64(), oy = r.f64(), oz = r.f64();
+        const double px = r.f64(), py = r.f64(), pz = r.f64();
         const float pry = r.f32(), prp = r.f32(), ry = r.f32(), rp = r.f32();
         const float hy = r.f32(), ofs = r.f32();
         const double mx = r.f64(), my = r.f64(), mz = r.f64();
@@ -321,10 +352,14 @@ bool Game::loadWorld(const std::string& path) {
         const int hurt = r.i32(), death = r.i32();
         if (!r.good()) return false;
         entity::MobType type;
-        if (!Game::mobTypeByName(name, type)) continue;  // arrows / fangs / other transient entities are not restored
         entity::Mob view;
-        view.type = type; view.x = ox; view.y = oy; view.z = oz; view.bodyYaw = ry; view.color = "white";
-        if (!spawnAnimal(view) && !spawnHostile(type, ox, oy, oz, ry)) continue;
+        view.x = px; view.y = py; view.z = pz; view.bodyYaw = ry; view.color = "white";
+        const bool known = mobTypeByName(name, type);
+        if (known) view.type = type;
+        if (!known || (!spawnAnimal(view) && !spawnHostile(type, px, py, pz, ry))) {
+            if (version >= 5 && !readEntityExtras(r, nullptr)) return false;
+            continue;
+        }
         entity::Entity& e = *entities_.back();
         e.setPosition(px, py, pz);
         e.prevPosX = ox; e.prevPosY = oy; e.prevPosZ = oz;
@@ -338,21 +373,7 @@ bool Game::loadWorld(const std::string& path) {
             le->prevRotationYawHead = hy; le->prevRenderYawOffset = ofs;
             le->setHealth(health); le->hurtTime = hurt; le->deathTime = death;
         }
-        if (version >= 5) {
-            const uint32_t marker = r.u32();
-            if (marker != 0xffffffffu) {
-                if (auto* v = dynamic_cast<entity::VillagerEntity*>(&e)) {
-                    const std::string prof = r.str();
-                    const int lvl = r.i32();
-                    const uint32_t nOffers = r.u32();
-                    v->setProfession(prof);
-                    for (uint32_t j = 0; j < nOffers && j < v->offers().size(); ++j) v->offers()[j].uses = r.i32();
-                    const uint32_t nGossip = r.u32();
-                    for (uint32_t j = 0; j < nGossip; ++j) { r.i32(); r.i32(); }
-                    (void)lvl;
-                } else { r.str(); r.i32(); const uint32_t n = r.u32(); for (uint32_t j = 0; j < n; ++j) r.i32(); const uint32_t g = r.u32(); for (uint32_t j = 0; j < g; ++j) { r.i32(); r.i32(); } }
-            }
-        }
+        if (version >= 5 && !readEntityExtras(r, dynamic_cast<entity::VillagerEntity*>(&e))) return false;
     }
     drops_.clear();
     const uint32_t nDrops = r.u32();
@@ -368,7 +389,7 @@ bool Game::loadWorld(const std::string& path) {
     for (uint32_t i = 0; i < nArrows; ++i) {
         Arrow a;
         a.x = r.f64(); a.y = r.f64(); a.z = r.f64(); a.prevX = r.f64(); a.prevY = r.f64(); a.prevZ = r.f64();
-        a.vx = r.f64(); a.vy = r.f64(); a.vz = r.f64(); a.yaw = r.f32(); a.pitch = r.f32(); a.age = r.i32(); a.inGround = r.boolean();
+        a.vx = r.f64(); a.vy = r.f64(); a.vz = r.f64(); a.yaw = r.f32(); a.pitch = r.f32(); a.age = r.i32(); a.inGround = r.boolean(); a.playerShot = version >= 11 && r.boolean();
         arrows_.push_back(a);
     }
     if (version >= 10) {
@@ -445,8 +466,32 @@ bool Game::loadWorld(const std::string& path) {
         dimensionInitialized_[static_cast<int>(otherDim)] = otherVisited;
     }
     if (version >= 8) portalCooldown_ = r.i32();
+    if (version >= 11) {
+        endDragonDefeated_ = r.boolean();
+        endDragonHealth_ = r.f32();
+        endGatewayIndex_ = r.i32();
+        const auto count = r.u32();
+        if (!r.good() || count > (r.size - r.pos) / 24 || !std::isfinite(endDragonHealth_) ||
+            endDragonHealth_ < 0 || endDragonHealth_ > 200 || endGatewayIndex_ < 0) return false;
+        endGateways_.clear();
+        for (uint32_t i = 0; i < count; ++i) {
+            BlockPos main{r.i32(), r.i32(), r.i32()}, far{r.i32(), r.i32(), r.i32()};
+            endGateways_.emplace_back(main, far);
+        }
+        endCrystalMask_ = r.u16();
+        endDeathTicks_ = r.i32();
+        if (endDeathTicks_ < -1 || endDeathTicks_ >= 200 || endCrystalMask_ > 0x3fff) return false;
+    } else {
+        endDragonDefeated_ = false;
+        endDragonHealth_ = 200;
+        endCrystalMask_ = 1023;
+        endGatewayIndex_ = endDeathTicks_ = 0;
+        endGateways_.clear();
+    }
     if (!r.good()) return false;
     dimension_ = savedDimension;
+    pendingDragonDeath_ = false;
+    if (dimension_ == Dimension::End) ensureDragonFight();
     dimensionInitialized_[static_cast<int>(savedDimension)] = true;
     breaking_ = false; inventoryOpen_ = false; paused_ = false; screen_ = 0;
     return true;

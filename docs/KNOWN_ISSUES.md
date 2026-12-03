@@ -22,9 +22,19 @@ Fixed in phase 6c-1 (End foundation):
 - End portal: eye filling on `end_portal_frame`, the 12-frame 5x5 shape/facing check and 3x3 `end_portal` fill, both travel directions, obsidian arrival platform at (100, 49, 0), creative 1-tick / survival 80-tick wait, End sky/fog/lighting, the fixed `end_sky.png` star cube and a port of `EndPortalTileEntityRenderer` (15 distance-scaled end_sky/end_portal passes on the top face, texgen-scale UVs, pass-only random colours). Chunk meshes now skip element-less blocks (end_portal/end_gateway/barrier). `--test-end` and `--test-endportal` QA flags.
 - Three worlds: save format v10 stores the End's player state, edits and containers alongside the Overworld and Nether; v9 saves load through the legacy fallback. Cross-dimension travel resets fall distance (`dimensionSwitched_`) so arrivals no longer take phantom fall damage. Selftest covers biomes, terrain height, spike data and the podium.
 
-Remaining 6c gaps:
-- `end_gateway` has no renderer yet (vanilla draws it through `EndGatewayTileEntityRenderer`); the activated end portal face now renders through a port of `EndPortalTileEntityRenderer`.
-- The dragon fight, end crystals, exit portal activation, gateway teleport, end cities/ships and shulkers are not ported yet; the End has no mobs.
+Phase 6c-2 implements the dragon fight, exit rewards and paired gateway travel. The simplified dragon uses one hitbox and
+cycles through holding, strafing, landing and takeoff. Strafe contact damages the player. Dragon fireballs, breath clouds,
+multipart damage and the vanilla respawn ceremony remain open. Four crystals on the podium rim restart the fight immediately.
+On reload, a living dragon resumes with its saved health at the arena spawn. Save v11 also preserves destroyed crystals,
+partially placed respawn crystals, elapsed death ticks and the coordinates of both ends of every gateway.
+
+The far gateway searches for an island on the 1,024-block ring. Each endpoint has a small landing platform.
+End cities, ships and shulkers remain open.
+
+Termux QA used seed 12345, software GL on display 7 and creative flight at render distance 8. The first pair linked
+(96, 75, 0) to (1004, 52, 200). Reloading at death tick 190 completed the first payout at tick 200.
+Returning through the far gateway landed at (96.5, 76, 0.5). A four-crystal rematch raised total XP from 12,000 to 12,500.
+Migration checks used a synthetic v9 world with XP and an inactive Nether edit, and a copy of a v10 End save.
 
 Fixed in phase 6 (Nether):
 - Nether terrain, caves and lava sea: `NetherGenerator` matches the vanilla density/surface constants; `Carvers::carveNether` ports `NetherCaveWorldCarver` (0.2 probability, `nextInt(128)` start, radius `(f*2+f)*2`, y-scale 5.0, max height 128) and fills carved cells at y≤31 with lava. `NetherBiome` spring/glowstone/quartz/fire decoration runs after carving.
@@ -48,8 +58,7 @@ Known remaining gaps:
 - Thrown potion entity has no visual model; lingering clouds are not rendered.
 - The Nether has its mobs, fortresses and farming, but bastions and the remaining vanilla nether decoration
   details (e.g. fortress chest loot tables) are incomplete; portals still simplify vanilla's placement/eligibility
-  rules. The End's dragon fight, exit gateway and end cities are not ported yet; end gateways have no renderer;
-  boats/minecarts, multiplayer, commands, advancements and statistics are not ported yet.
+  rules. Boats, minecarts, multiplayer, commands, advancements and statistics remain open.
 
 Environment notes: build with CMake + raylib 5.5 (FETCHCONTENT_SOURCE_DIR_RAYLIB), run the selftest from minecraftassets/ (cd minecraftassets && ../build/selftest).
 

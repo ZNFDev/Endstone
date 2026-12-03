@@ -77,7 +77,7 @@ bool World::setBlock(int x, int y, int z, BlockId id) {
         changes_.push_back({x, y, z});
         const int64_t key = editKey({x, y, z});
         if (edits_.emplace(key, static_cast<uint16_t>(id)).second)
-            editsByChunk_[static_cast<int64_t>(cx) | (static_cast<int64_t>(cz) << 32)].push_back(key);
+            editsByChunk_[ChunkPos{cx, cz}.key()].push_back(key);
         else
             edits_[key] = static_cast<uint16_t>(id);
         auto mark = [&](int dx, int dz) {
@@ -147,7 +147,7 @@ Chunk& World::generateBase(int cx, int cz) {
 }
 
 void World::applyEdits(Chunk& c, int cx, int cz) const {
-    const int64_t ck = static_cast<int64_t>(cx) | (static_cast<int64_t>(cz) << 32);
+    const int64_t ck = ChunkPos{cx, cz}.key();
     auto it = editsByChunk_.find(ck);
     if (it == editsByChunk_.end()) return;
     for (int64_t key : it->second) {
@@ -192,7 +192,7 @@ void World::setEdits(const std::vector<BlockEdit>& e) {
         if (b.y < 0 || b.y >= kChunkHeight) continue;
         const int64_t key = editKey({b.x, b.y, b.z});
         edits_[key] = static_cast<uint16_t>(b.id);
-        editsByChunk_[static_cast<int64_t>(b.x >> 4) | (static_cast<int64_t>(b.z >> 4) << 32)].push_back(key);
+        editsByChunk_[ChunkPos{b.x >> 4, b.z >> 4}.key()].push_back(key);
     }
     for (auto& [pos, chunk] : chunks_) {
         applyEdits(*chunk, pos.x, pos.z);

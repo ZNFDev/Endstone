@@ -34,6 +34,8 @@ public:
     // EndSpikeFeature.getSpikes(world) for a given world seed (10 towers around the centre).
     static std::vector<Spike> spikes(int64_t worldSeed);
 
+    static int podiumY(const World& world);
+    static void activatePodium(World& world, bool egg);
     int64_t seed() const { return seed_; }
 
 private:

@@ -52,6 +52,26 @@ Extra targets: `selftest` (RNG parity, physics, meshing, JSON models, no window)
 Options: `./minecraft --help` (seed, render distance, spawn, time, screenshot mode, ...). Dev QA flags include
 `--test-mob <name>`, `--test-redstone`, `--test-tile`, `--test-trade`, `--test-enchant`, `--test-gear`, `--test-drops`.
 
+### End fight QA on Termux
+
+Use a fresh world name for the first capture. Reuse the victory world for gateway travel. In screenshot mode the three
+fight flags advance one game tick per rendered frame, so frame 190 shows the death animation and frame 215 shows the reward.
+
+```sh
+export DISPLAY=:7 LIBGL_ALWAYS_SOFTWARE=1
+timeout 300 ./build/minecraft --seed 12345 --world arena_qa --test-dragon --fly --spawn 4 44 --y 108 --yaw -118 --pitch 12 --distance 8 --frames 54 --screenshot arena.png
+timeout 300 ./build/minecraft --seed 12345 --world victory_qa --test-dragon-kill --fly --distance 8 --frames 215 --screenshot victory.png
+timeout 300 ./build/minecraft --world victory_qa --test-gateway --fly --yaw -30 --pitch 4 --distance 8 --frames 75 --screenshot arrival.png
+```
+
+| Arena and boss bar | Healing crystal |
+|---|---|
+| ![Dragon above the spikes](screenshots/end_dragon_front.png) | ![Crystal on a spike](screenshots/end_crystal.png) |
+| ![Dragon death particles](screenshots/end_dragon_death.png) | ![Active exit portal and egg](screenshots/end_victory.png) |
+| ![Main gateway](screenshots/end_gateway.png) | ![Outer island arrival](screenshots/end_gateway_arrival.png) |
+
+The beam connects the dragon to the nearby crystal that supplies healing. [Healing beam screenshot](screenshots/end_dragon.png)
+
 ## Controls
 
 WASD move · Space jump (double-tap = creative flight) · Shift sneak / descend · Ctrl or double-tap W sprint ·
@@ -200,7 +220,7 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
   generation with blaze spawners and nether wart rooms, nether wart growth on soul sand, bed explosions outside the
   overworld and soul sand's 0.4x horizontal motion damping. The End is reachable: vanilla density/biome terrain,
   obsidian spikes with guarded iron-bar cages, the exit podium, 12-eyed frame activation and two-way travel with an
-  obsidian arrival platform. Bastions and the End's dragon fight, exit gateway and end cities are not ported yet, and
+  obsidian arrival platform. Defeating the dragon opens the exit and a gateway to the outer islands. Bastions, end cities,
   raids, boats/minecarts, most remaining passive mobs (cat, snow golem, wandering trader, parrot, fox, bee...),
   commands, advancements and statistics are still missing.
 - No multiplayer/networking. World saving is single-player and stores player edits rather than whole chunks.
@@ -237,5 +257,10 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
   end-portal travel with the obsidian arrival platform, the layered end-portal starfield face, and three-world save
   format v10 (the End's player state, edits and containers persist). Selftest covers terrain/biomes/spikes/podium; QA shots `end_platform.png`, `end_podium.png`,
   `end_arrival.png`, `end_portal_fixed.png`, `end_stars.png`.
-- **Next phases**: End dragon fight/crystals/exit gateway/end cities, bastions, transportation (boats/minecarts/rails),
+- **Phase 6c-2** adds the 200-HP Ender Dragon, ten destructible healing crystals, the boss bar and the animated death sequence.
+  Use a bow or sword to break the crystals and damage the dragon. The first victory lights the podium, places the dragon egg
+  and grants 12,000 XP. Enter the gateway near the edge of the arena to travel to its partner on the 1,024-block ring.
+  Place an End Crystal on each of the four cardinal bedrock rim blocks to start another fight. Each rematch grants 500 XP
+  and opens another gateway pair. Save v11 records health, crystal locations still occupied, death timer and gateway links.
+- **Next phases**: End cities, bastions, transportation (boats/minecarts/rails),
   multiplayer, performance/polish.

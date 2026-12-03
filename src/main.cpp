@@ -29,6 +29,7 @@ void usage() {
         "  --raise <blocks>         spawn this many blocks above the ground\n"
         "  --world <name>                   save folder name (worlds are saved/loaded automatically)\n"
         "  --screenshot <file.png> [--frames N]   render N frames, save PNG and exit\n"
+        "  --test-end | --test-endportal | --test-travel | --test-dragon | --test-dragon-kill | --test-gateway\n"
         "Controls: WASD move, Space jump (double tap = fly), Shift sneak/descend, Ctrl or double-tap W sprint,\n"
         "  LMB break, RMB place, MMB pick, 1-9/wheel hotbar, E inventory, T skip time, G brightness, [ ] render distance,\n"
         "  F3 debug, F2 screenshot, Esc pause");
@@ -60,7 +61,7 @@ int main(int argc, char** argv) {
         else if (a == "--fly") cfg.fly = true;
         else if (a == "--time") cfg.startTime = std::atoi(next());
         else if (a == "--yaw") { cfg.yaw = static_cast<float>(std::atof(next())); cfg.yawGiven = true; }
-        else if (a == "--pitch") cfg.pitch = static_cast<float>(std::atof(next()));
+        else if (a == "--pitch") { cfg.pitch = static_cast<float>(std::atof(next())); cfg.pitchGiven = true; }
         else if (a == "--raise") cfg.raise = std::atof(next());
         else if (a == "--screenshot") cfg.screenshotPath = next();
         else if (a == "--test-inventory") cfg.testInventory = true;
@@ -89,6 +90,9 @@ int main(int argc, char** argv) {
         else if (a == "--test-enchant") cfg.testEnchant = true;
         else if (a == "--test-nether") cfg.testNether = true;
         else if (a == "--test-fortress") cfg.testFortress = true;
+        else if (a == "--test-dragon") cfg.testDragon = cfg.testEnd = true;
+        else if (a == "--test-dragon-kill") cfg.testDragonKill = cfg.testEnd = true;
+        else if (a == "--test-gateway") cfg.testGateway = cfg.testEnd = true;
         else if (a == "--test-end") cfg.testEnd = true;
         else if (a == "--test-endportal") cfg.testEndPortal = true;
         else if (a == "--test-portal") cfg.testPortal = true;
@@ -103,7 +107,7 @@ int main(int argc, char** argv) {
         else if (a == "--frames") cfg.frames = std::atoi(next());
         else { std::fprintf(stderr, "unknown option %s (try --help)\n", a.c_str()); return 1; }
     }
-    cfg.directStart = cfg.directStart || cfg.seedGiven || cfg.hasSpawn || (!cfg.screenshotPath.empty() && cfg.menu.empty());
+    cfg.directStart = cfg.directStart || cfg.testEnd || cfg.testEndPortal || cfg.testTravel || cfg.seedGiven || cfg.hasSpawn || (!cfg.screenshotPath.empty() && cfg.menu.empty());
     mc::client::Game game(cfg);
     return game.run();
 }

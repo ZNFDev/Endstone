@@ -178,8 +178,7 @@ std::vector<EndGenerator::Spike> EndGenerator::spikes(int64_t worldSeed) {
 void EndGenerator::decorate(World& world, int cx, int cz) const {
     const int ox = cx << 4, oz = cz << 4;
 
-    // EndSpikeFeature: obsidian pillars, the guarded iron-bar cages and a bedrock cap (crystals arrive with
-    // the dragon fight in a later phase).
+    // EndSpikeFeature: obsidian pillars, guarded cages and the bedrock caps that support the fight crystals.
     const BlockId obsidian = named("obsidian");
     const BlockId bedrock = named("bedrock");
     const BlockId bars = named("iron_bars");
@@ -244,7 +243,7 @@ void EndGenerator::decorate(World& world, int cx, int cz) const {
                 } else if (!centre) {
                     set(x, y, z, bedrock);
                 } else {
-                    set(x, y, z, BlockId::Air);  // no dragon in 6c: the exit portal stays inactive
+                    set(x, y, z, BlockId::Air);  // the fight activates the exit
                 }
             }
         }
@@ -255,6 +254,21 @@ void EndGenerator::decorate(World& world, int cx, int cz) const {
     set(1, torchY, 0, withProperty(wallTorch, "facing", "east"));
     set(0, torchY, 1, withProperty(wallTorch, "facing", "south"));
     set(-1, torchY, 0, withProperty(wallTorch, "facing", "west"));
+}
+
+int EndGenerator::podiumY(const World& world) {
+    int top = kChunkHeight - 1;
+    const BlockId bedrock = named("bedrock");
+    while (top > 3 && world.getBlock(0, top, 0) != bedrock) --top;
+    return top - 3;
+}
+
+void EndGenerator::activatePodium(World& world, bool egg) {
+    world.ensureArea(-1, -1, 0, 0);
+    const int y = podiumY(world);
+    for (int x = -2; x <= 2; ++x) for (int z = -2; z <= 2; ++z)
+        if ((x || z) && x*x + z*z <= 6) world.setBlock(x, y, z, named("end_portal"));
+    if (egg) world.setBlock(0, y + 4, 0, named("dragon_egg"));
 }
 
 int EndGenerator::terrainHeight(int x, int z) const {

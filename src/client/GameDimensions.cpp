@@ -56,6 +56,8 @@ void Game::buildEndSpawnPlatform() {
 
 void Game::switchDimension(Dimension target) {
     if (target == dimension_) return;
+    syncDragonFight();
+    dimensionInitialized_[static_cast<int>(dimension_)] = true;
     capturePlayerState(dimensionPlayers_[static_cast<int>(dimension_)]);
 
     world_ = worldFor(target, true);
@@ -104,6 +106,8 @@ void Game::switchDimension(Dimension target) {
         else { overworldPortal_ = portal; overworldPortalValid_ = true; }
     }
     dimensionInitialized_[di] = true;
+    if (target == Dimension::End) ensureDragonFight();
+    if (cfg_.fly) player_.flying = true;
 
     // Dev screenshot scene (--test-nether): a lit slice of the Nether around the arrival portal. The generator
     // itself is checked by selftest; this only gives the camera a readable foreground.
@@ -328,6 +332,7 @@ bool Game::activateEndPortal(BlockPos clicked) {
 
 void Game::tickPortal() {
     if (portalCooldown_ > 0) --portalCooldown_;
+    if (dimension_ == Dimension::End && portalCooldown_ == 0 && travelEndGateway()) return;
     const int x = math::floorInt(player_.x);
     const int z = math::floorInt(player_.z);
     const int y = math::floorInt(player_.y + 0.1);

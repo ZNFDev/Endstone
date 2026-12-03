@@ -107,7 +107,7 @@ struct Drawer {
 
 std::map<std::string, Texture2D> g_tex;
 std::string g_root;
-Shader g_shader{};
+Shader g_shader{}, gatewayShader{};
 
 // RenderHelper / EntityRenderer use alphaFunc(GREATER, 0.1) for entity textures (enderman jaw, spider eyes, ...).
 // rlgl immediate mode has no alpha test, so discard in the fragment shader instead.
@@ -228,8 +228,117 @@ void loadMobTextures(const std::string& assetsRoot) {
 void unloadMobTextures() {
     if (g_shader.id) UnloadShader(g_shader);
     g_shader = Shader{};
+    if (gatewayShader.id) UnloadShader(gatewayShader);
+    gatewayShader = Shader{};
     for (auto& [n, t] : g_tex) UnloadTexture(t);
     g_tex.clear();
+}
+
+namespace {
+void beginBossModel(const char *texture) {
+    const auto id = tex(texture).id;
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    if (!g_shader.id)
+        g_shader = LoadShaderFromMemory(kMobVs, kMobFs);
+    BeginShaderMode(g_shader);
+    rlSetTexture(id);
+    rlBegin(RL_QUADS);
+}
+void endBossModel() {
+    rlEnd();
+    rlSetTexture(0);
+    EndShaderMode();
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
+}
+} // namespace
+
+void drawDragon(Vector3 pos, float yaw, float age) {
+    const Mat body = T(pos.x, pos.y + 2, pos.z) * R(yaw * DEG2RAD, 1) * S(1.4f, -1.4f, -1.4f);
+    Drawer d{256, 256, WHITE, {0, -1, 0}, {0.4f, 0.6f, 0.6f}};
+    const float flap = age * 0.23f;
+    beginBossModel("enderdragon/dragon");
+    d.box(body, {-12, -12, -24, 24, 24, 64, 0, 0});
+    for (int i = 0; i < 4; ++i) {
+        d.box(body, {-5, -8, -32.f - i * 9, 10, 10, 10, 192, 104});
+        d.box(body, {-1, -12, -30.f - i * 9, 2, 4, 6, 48, 0});
+    }
+    const Mat head = body * T(0, -0.2f, -4);
+    d.box(head, {-8, -8, -10, 16, 16, 16, 112, 30});
+    d.box(head, {-6, -1, -24, 12, 5, 16, 176, 44});
+    d.box(head, {-6, 5, -24, 12, 4, 16, 176, 65});
+    for (int side : {-1, 1}) {
+        d.box(head, {float(side * 5 - 1), -12, -4, 2, 4, 6, 0, 0});
+        const Mat wing = body * S(float(side), 1, 1) * T(-0.75f, -0.5f, 0) * R(std::sin(flap) * 0.6f, 2);
+        d.box(wing, {-56, -4, -4, 56, 8, 8, 112, 88});
+        d.box(wing, {-56, 0, 2, 56, 0, 56, -56, 88});
+        const Mat tip = wing * T(-3.5f, 0, 0) * R(-0.45f * (1 + std::cos(flap)), 2);
+        d.box(tip, {-56, -2, -2, 56, 4, 4, 112, 136});
+        d.box(tip, {-56, 0, 2, 56, 0, 56, -56, 144});
+        for (float z : {-0.75f, 1.75f}) {
+            const Mat leg = body * T(side * 0.6f, 0.5f, z) * R(0.85f, 0);
+            d.box(leg, {-4, 0, -4, 8, 24, 8, 112, 104});
+            d.box(leg, {-4, 21, -10, 8, 4, 16, 144, 104});
+        }
+    }
+    Mat tail = body * T(0, 0, 2.5f);
+    for (int i = 0; i < 10; ++i) {
+        tail = tail * R(0.035f * std::sin(flap * 0.35f - i * 0.2f), 1);
+        d.box(tail, {-5, -5, 0, 10, 10, 10, 192, 104});
+        tail = tail * T(0, 0, 0.57f) * S(0.95f, 0.95f, 1);
+    }
+    endBossModel();
+    beginBossModel("enderdragon/dragon_eyes");
+    d.box(head, {-8, -8, -10, 16, 16, 16, 112, 30, 0.04f});
+    endBossModel();
+}
+
+void drawEndCrystal(Vector3 pos, float age) {
+    Drawer d{64, 32, WHITE, {0, 1, 0}, {0.6f, -0.5f, 0.6f}};
+    const Mat base = T(pos.x, pos.y, pos.z);
+    Mat shell = base * T(0, 1.15f + 0.18f * std::sin(age * 0.12f), 0) * R(age * 0.05f, 1) * R(0.785f, 2) * S(2, 2, 2);
+    beginBossModel("end_crystal/end_crystal");
+    d.box(base, {-6, 0, -6, 12, 4, 12, 0, 16});
+    for (int i = 0; i < 3; ++i) {
+        d.box(shell, {-4, -4, -4, 8, 8, 8, i == 2 ? 32 : 0, 0});
+        shell = shell * R(1.047f, 2) * R(age * 0.04f, 1) * S(0.84f, 0.84f, 0.84f);
+    }
+    endBossModel();
+}
+
+void drawCrystalBeam(Vector3 from, Vector3 to) { DrawCylinderEx(from, to, 0.12f, 0.18f, 8, {235, 144, 249, 235}); }
+
+void drawEndGatewayFaces(Vector3 p) {
+    static const char *fragment = R"(#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform float phase;
+out vec4 finalColor;
+void main() {
+    vec2 uv = fragTexCoord;
+    vec3 c = vec3(0.018,0.012,0.065);
+    for(int i=1;i<=6;++i) {
+        float f=float(i);
+        uv=mat2(0.8,0.6,-0.6,0.8)*uv;
+        c += texture(texture0,fract(uv*(0.55+f*0.17)+phase*vec2(0.013,-0.008)*f)).rgb
+             * vec3(0.28,0.58,0.82)/sqrt(f);
+    }
+    finalColor=vec4(c,1.0);
+})";
+    if (!gatewayShader.id)
+        gatewayShader = LoadShaderFromMemory(kMobVs, fragment);
+    const float phase = float(GetTime());
+    const auto texture = tex("end_portal");
+    SetShaderValue(gatewayShader, GetShaderLocation(gatewayShader, "phase"), &phase, SHADER_UNIFORM_FLOAT);
+    BeginShaderMode(gatewayShader);
+    rlSetTexture(texture.id);
+    rlBegin(RL_QUADS);
+    Drawer d{16, 16, WHITE, {0, 1, 0}, {0, 0, 1}};
+    d.box(T(p.x, p.y, p.z), {-8, -8, -8, 16, 16, 16, 0, 0});
+    rlEnd();
+    rlSetTexture(0);
+    EndShaderMode();
 }
 
 void drawMob(const entity::Mob& m, float alpha, float brightness) {

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "entity/boss/EnderDragonEntity.hpp"
+#include "entity/boss/EndCrystalEntity.hpp"
 #include "client/Game.hpp"
 #include "client/MobRenderer.hpp"
 #include "entity/projectile/EvokerFangsEntity.hpp"
@@ -236,7 +238,7 @@ void Game::tickEntities() {
     for (size_t i = 0; i < n; ++i) {
         Entity& e = *entities_[i];
         if (e.removed) continue;
-        if (!world_->getChunk(math::floorInt(e.posX) >> 4, math::floorInt(e.posZ) >> 4)) continue;  // frozen while unloaded
+        if (dimension_ != Dimension::End && !world_->getChunk(math::floorInt(e.posX) >> 4, math::floorInt(e.posZ) >> 4)) continue;  // frozen while unloaded
         e.tick();
         if (e.isLivingEntity() && !creative_ && !dead_ && e.getBoundingBox().intersects(playerProxy_->getBoundingBox())) e.onCollideWithPlayer(*playerProxy_);
     }
@@ -252,6 +254,7 @@ void Game::tickEntities() {
             le.dead = false;  // paid out
         }
     }
+    if (dimension_ == Dimension::End) tickDragonFight();
     entities_.erase(std::remove_if(entities_.begin(), entities_.end(), [](const std::unique_ptr<Entity>& e) { return e->removed; }), entities_.end());
     if (targetEntity_ >= static_cast<int>(entities_.size())) targetEntity_ = -1;
 }
@@ -299,6 +302,22 @@ void Game::drawEntities(float alpha) {
     for (const auto& up : entities_) {
         const Entity& e = *up;
         if (e.removed) continue;
+        const Vector3 pos{float(e.prevPosX + (e.posX - e.prevPosX) * alpha),
+                          float(e.prevPosY + (e.posY - e.prevPosY) * alpha),
+                          float(e.prevPosZ + (e.posZ - e.prevPosZ) * alpha)};
+        if (const auto* dragon = dynamic_cast<const entity::EnderDragonEntity*>(&e)) {
+            drawDragon(pos, dragon->rotationYaw, dragon->ticksExisted + alpha);
+            for (const auto& candidate : entities_) {
+                const auto* crystal = dynamic_cast<const entity::EndCrystalEntity*>(candidate.get());
+                if (crystal && !crystal->removed && crystal->spike == dragon->healingSpike)
+                    drawCrystalBeam({float(crystal->posX), float(crystal->posY + 1), float(crystal->posZ)}, {pos.x, pos.y+2, pos.z});
+            }
+            continue;
+        }
+        if (const auto* crystal = dynamic_cast<const entity::EndCrystalEntity*>(&e)) {
+            drawEndCrystal(pos, crystal->innerRotation + alpha);
+            continue;
+        }
         const int bx = math::floorInt(e.posX), bz = math::floorInt(e.posZ), by = math::floorInt(e.posY + 1.0);
         const bool sky = by >= world_->surfaceHeight(bx, bz) - 1;
         const float light = sky ? 0.25f + 0.75f * sky_.daylight : 0.35f;

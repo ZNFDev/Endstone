@@ -24,6 +24,12 @@ constexpr size_t kMaxMobs = 400;
 }
 
 void Game::tickMobs() {
+    if (dimension_ == Dimension::End) {
+        tickEntities();
+        tickArrows();
+        syncDragonFight();  // arrows can change fight health after the entity tick
+        return;
+    }
     tickSpawners();
     if (world_->dimension() != Dimension::Overworld) {  // the Nether: its own spawn tables, no per-chunk worldgen spawning
         JavaRandom& rn = world_->random();
@@ -207,8 +213,20 @@ void Game::tickArrows() {
                 a.inGround = true;
                 stuck = true;
             }
+            if (!stuck && a.playerShot) {
+                for (auto& entity : entities_) {
+                    if (!entity->isAlive() || !entity->canBeCollidedWith() ||
+                        !entity->getBoundingBox().grow(0.25).contains(sx, sy, sz)) continue;
+                    auto source = DamageSource::causeArrowDamage(nullptr, playerProxy_.get());
+                    entity->killedByPlayer = true;
+                    entity->attackEntityFrom(*source, static_cast<float>(std::ceil(speed * 2)));
+                    a.age = 100000;
+                    stuck = true;
+                    break;
+                }
+            }
             // player hit: the arrow's box (0.5 wide) against the player's
-            if (!stuck && !creative_ && !dead_) {
+            if (!stuck && !a.playerShot && !creative_ && !dead_) {
                 const double hw = (entity::Player::kWidth / 2) + 0.25;
                 if (sx > player_.x - hw && sx < player_.x + hw && sz > player_.z - hw && sz < player_.z + hw && sy > player_.y - 0.25 &&
                     sy < player_.y + entity::Player::kHeight + 0.25) {
@@ -311,7 +329,7 @@ void Game::explode(double x, double y, double z, float power) {
     }
     for (auto& up : entities_) {
         Entity& e = *up;
-        if (e.removed || !e.isLivingEntity() || !e.isAlive()) continue;
+        if (e.removed || !e.canBeCollidedWith() || !e.isAlive()) continue;
         const AxisAlignedBB& bb = e.getBoundingBox();
         if (!impactAt(e.posX, e.posY, e.posZ, bb.getXSize(), bb.getYSize(), ux, uy, uz, impact)) continue;
         auto src = DamageSource::causeExplosionDamage(nullptr);
@@ -356,7 +374,7 @@ void Game::pickMob(double ex, double ey, double ez, const double look[3]) {
     }
     for (size_t i = 0; i < entities_.size(); ++i) {  // ported entities (arrows are not attackable)
         const Entity& e = *entities_[i];
-        if (e.removed || !e.isLivingEntity() || !e.isAlive()) continue;
+        if (e.removed || !e.canBeCollidedWith() || !e.isAlive()) continue;
         const AxisAlignedBB& bb = e.getBoundingBox();
         const double lo[3] = {bb.minX, bb.minY, bb.minZ}, hi[3] = {bb.maxX, bb.maxY, bb.maxZ};
         const double o[3] = {ex, ey, ez};
@@ -434,6 +452,13 @@ bool Game::interactMob() {
 }
 
 void Game::drawMobs(float alpha) {
+    if (dimension_ == Dimension::End) {
+        for (const auto& pair : endGateways_) for (const auto& p : {pair.first, pair.second}) {
+            if (std::hypot(p.x - player_.x, p.z - player_.z) <= cfg_.renderDistance * 16 &&
+                world_->getBlock(p.x, p.y, p.z) == blockState("end_gateway"))
+                drawEndGatewayFaces({p.x + 0.5f, p.y + 0.5f, p.z + 0.5f});
+        }
+    }
     drawArrows(alpha);
     drawEntities(alpha);
     for (const entity::Mob& m : mobs_) {

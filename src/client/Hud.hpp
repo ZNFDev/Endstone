@@ -30,6 +30,7 @@ struct HudData {
     // survival
     std::array<int, 9> counts{};       // hotbar stack sizes
     bool survival = false;
+    float bossHealth = 0;
     float health = 20.0f;
     int food = 20, air = 300, hurtTime = 0;
     float saturation = 5.0f;

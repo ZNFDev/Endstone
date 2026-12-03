@@ -181,11 +181,17 @@ void Game::startWorld() {
     double sx = 0, sy = 0, sz = 0;
     Dimension savedDimension = Dimension::Overworld;
     const bool hasSave = peekSave(path, savedSeed, sx, sy, sz, savedTime, savedDimension);
+    const auto launchConfig = cfg_;
     if (hasSave) {
         cfg_.seed = savedSeed; cfg_.seedGiven = true;
         cfg_.hasSpawn = true; cfg_.hasSpawnY = true;
         cfg_.spawnX = math::floorInt(sx); cfg_.spawnY = math::floorInt(sy); cfg_.spawnZ = math::floorInt(sz);
     }
+    endDragonDefeated_ = pendingDragonDeath_ = false;
+    endDragonHealth_ = 200;
+    endDeathTicks_ = endGatewayIndex_ = xp_ = xpLevel_ = 0;
+    endCrystalMask_ = 1023;
+    endGateways_.clear();
     dimension_ = savedDimension;
     for (int i = 0; i < 3; ++i)
         dimensionWorlds_[i] = std::make_unique<World>(cfg_.seed, static_cast<Dimension>(i));
@@ -212,6 +218,9 @@ void Game::startWorld() {
     menu_ = Menu::None;
     loadingPhase();
     if (hasSave) loadWorld(path);  // exact player state, inventory, edits, containers and entities
+    cfg_.hasSpawn = launchConfig.hasSpawn; cfg_.hasSpawnY = launchConfig.hasSpawnY;
+    cfg_.spawnX = launchConfig.spawnX; cfg_.spawnY = launchConfig.spawnY; cfg_.spawnZ = launchConfig.spawnZ;
+    if (cfg_.fly) creative_ = player_.flying = true;
     if (cfg_.testEnd) {
         if (dimension_ != Dimension::End) switchDimension(Dimension::End);
         buildEndSpawnPlatform();
@@ -224,8 +233,8 @@ void Game::startWorld() {
         player_.yaw = cfg_.yaw;
         player_.pitch = cfg_.pitch;
         player_.flying = cfg_.fly;
-        spawnPos_ = {math::floorInt(player_.x), math::floorInt(player_.y), math::floorInt(player_.z)};
     }
+    if (cfg_.testDragon || cfg_.testDragonKill || cfg_.testGateway) setupDragonQA();
     if ((cfg_.testNether || cfg_.testFortress) && dimension_ == Dimension::Overworld) switchDimension(Dimension::Nether);
     if (cfg_.testFortress && cfg_.hasSpawn && dimension_ == Dimension::Nether) {  // fortress QA: camera goes where --spawn says
         player_.teleport(cfg_.spawnX + 0.5, cfg_.hasSpawnY ? cfg_.spawnY + 0.0 : player_.y, cfg_.spawnZ + 0.5);
@@ -234,8 +243,8 @@ void Game::startWorld() {
         player_.flying = cfg_.fly;
     }
     if (cfg_.testEndPortal && dimension_ == Dimension::Overworld) buildDevEndPortal();
-    if (cfg_.testPortal || cfg_.testTravel) buildDevPortal();
-    if (cfg_.testTravel && overworldPortalValid_) {
+    if (cfg_.testPortal || (cfg_.testTravel && !cfg_.testEndPortal && dimension_ != Dimension::End)) buildDevPortal();
+    if (cfg_.testTravel && !cfg_.testEndPortal && dimension_ == Dimension::Overworld && overworldPortalValid_) {
         player_.teleport(overworldPortal_.x + 0.5, overworldPortal_.y + 1.0, overworldPortal_.z + 0.5);
         player_.yaw = 180.0f;
     }
@@ -410,25 +419,15 @@ void Game::tick() {
     if (swinging_ && ++swingTicks_ >= 6) { swinging_ = false; swingTicks_ = 0; }  // LivingEntity.updateArmSwingProgress: 6 ticks
     if (mouseCaptured_ && !inventoryOpen_ && settings_.down("key.attack")) startSwing();
     if (mouseCaptured_ && !inventoryOpen_) {
-        if (settings_.down("key.attack") && breakCooldown_ == 0 && targetMob_ < 0) { breakBlock(); breakCooldown_ = 5; }
+        if (settings_.down("key.attack") && breakCooldown_ == 0 && targetMob_ < 0 && targetEntity_ < 0) { breakBlock(); breakCooldown_ = 5; }
         if (settings_.down("key.use") && placeCooldown_ == 0 && useTicks_ == 0) {
-            const ItemStack& held = inv_[selected_];
-            if (itemInfo(held.id).name == "bow") {  // BowItem: shoot a straight arrow from the eyes
-                double dir[3];
-                lookVector(player_.yaw, player_.pitch, dir);
-                const double ex = player_.x, ey = player_.y + player_.eyeHeight() - 0.1, ez = player_.z;
-                arrows_.push_back({ex, ey, ez, ex, ey, ez, dir[0] * 1.6, dir[1] * 1.6, dir[2] * 1.6});
-                arrows_.back().yaw = player_.yaw;
-                arrows_.back().pitch = player_.pitch;
-                sound::play("bow", 0.7f, 1.0f);
-                placeCooldown_ = 20;  // bow pull / shot delay
-            } else { placeBlock(); placeCooldown_ = 4; }
+            placeBlock();
         }
     }
     survivalTick(dimensionSwitched_ ? true : wasOnGround, dimensionSwitched_ ? player_.y : prevY);
     dimensionSwitched_ = false;
     particles::tick(kTickSeconds);
-    if (dimension_ == Dimension::Overworld) tickDrops();
+    if (dimension_ != Dimension::Nether) tickDrops();
     tickTileEntities();
     tickMobs();
     if (world_) {  // pressure plates read the positions of the player, mobs and item entities
@@ -447,6 +446,19 @@ void Game::breakBlock() {
 }
 
 void Game::placeBlock() {
+    placeCooldown_ = 4;
+    if (itemInfo(inv_[selected_].id).name == "bow") {
+        double dir[3];
+        lookVector(player_.yaw, player_.pitch, dir);
+        const double ex = player_.x, ey = player_.y + player_.eyeHeight() - 0.1, ez = player_.z;
+        arrows_.push_back({ex, ey, ez, ex, ey, ez, dir[0] * 1.6, dir[1] * 1.6, dir[2] * 1.6});
+        arrows_.back().yaw = player_.yaw;
+        arrows_.back().pitch = player_.pitch;
+        arrows_.back().playerShot = true;
+        sound::play("bow", 0.7f, 1.0f);
+        placeCooldown_ = 20;  // bow pull / shot delay
+        return;
+    }
     if (!target_.hit) return;
     sound::play("place", 0.7f, 0.9f + static_cast<float>(std::rand() % 10) / 50.0f);
     UseContext c;
@@ -460,6 +472,10 @@ void Game::placeBlock() {
     c.sneaking = player_.sneaking;
     if (!c.sneaking && !creative_ && openContainer(c.clicked)) return;
     ItemStack& held = inv_[selected_];
+    if (!held.empty() && itemInfo(held.id).name == "end_crystal" && c.face == FaceUp && placePodiumCrystal(c.clicked)) {
+        if (!creative_ && --held.count == 0) held = {};
+        return;
+    }
     {
         if (!held.empty() && itemInfo(held.id).name == "flint_and_steel" &&
             stateDesc(world_->getBlock(c.clicked.x, c.clicked.y, c.clicked.z)).name == "obsidian" &&
@@ -719,12 +735,15 @@ void Game::handleInput(float dt) {
         player_.yaw += d.x * k;  // mouse right = turn right (yaw 0 faces +Z, yaw 90 faces -X)
         player_.pitch = std::clamp(player_.pitch + d.y * k * (settings_.invertMouse ? -1.0f : 1.0f), -90.0f, 90.0f);
         if (settings_.pressed("key.attack")) {
-            if (targetMob_ >= 0) attackMob();
+            if (targetMob_ >= 0 || targetEntity_ >= 0) attackMob();
             else breakBlock();
             breakCooldown_ = 5;
             startSwing();
         }
-        if (settings_.pressed("key.use")) { if (!interactMob()) { placeBlock(); if (target_.hit) startSwing(); } placeCooldown_ = 4; }
+        if (settings_.pressed("key.use") && placeCooldown_ == 0) {
+            if (itemInfo(inv_[selected_].id).name != "bow" && interactMob()) placeCooldown_ = 4;
+            else { placeBlock(); if (target_.hit) startSwing(); }
+        }
         if (settings_.pressed("key.pickItem")) pickBlock();
     }
 }
@@ -808,7 +827,7 @@ void Game::drawFrame(float alpha) {
         DrawCubeWiresV({b.x + 0.5f, b.y + 0.5f, b.z + 0.5f}, {1.004f, 1.004f, 1.004f}, {0, 0, 0, 200});
     }
     drawBreakOverlay();
-    if (dimension_ == Dimension::Overworld) {
+    if (dimension_ != Dimension::Nether) {
         drawDrops(alpha);
         drawMobs(alpha);
     }
@@ -828,6 +847,7 @@ void Game::drawFrame(float alpha) {
     EndMode3D();
 
     HudData d;
+    d.bossHealth = dimension_ == Dimension::End ? endDragonHealth_ : 0;
     d.screenW = w; d.screenH = h; d.atlas = atlas_->texture(); d.inventoryScroll = inventoryScroll_;
     for (int i = 0; i < 9; ++i) { d.hotbar[i] = inv_[i].id; d.counts[i] = creative_ ? 0 : inv_[i].count; d.hotbarDamage[i] = inv_[i].damage; }
     d.selected = selected_; d.nameTimer = nameTimer_;
@@ -920,7 +940,8 @@ void Game::playLoop() {
         const float dt = std::min(GetFrameTime(), 0.25f);
         handleInput(dt);
         if (!paused_) {
-            accumulator += dt;
+            const bool fightCapture = !cfg_.screenshotPath.empty() && (cfg_.testDragon || cfg_.testDragonKill || cfg_.testGateway);
+            accumulator += fightCapture ? kTickSeconds : dt;
             int steps = 0;
             while (accumulator >= kTickSeconds && steps < 5) { tick(); accumulator -= kTickSeconds; ++steps; }
             if (steps == 5) accumulator = 0.0;

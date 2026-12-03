@@ -10,6 +10,10 @@ namespace mc::client {
 void loadMobTextures(const std::string& assetsRoot);
 void unloadMobTextures();
 // Draws a mob inside BeginMode3D; `brightness` 0..1 from the light where it stands.
+void drawDragon(Vector3 pos, float yaw, float age);
+void drawEndCrystal(Vector3 pos, float age);
+void drawCrystalBeam(Vector3 from, Vector3 to);
+void drawEndGatewayFaces(Vector3 center);
 void drawMob(const entity::Mob& m, float alpha, float brightness);
 
 // ArrowRenderer (inside BeginMode3D); yaw / pitch in degrees

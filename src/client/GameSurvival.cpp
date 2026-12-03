@@ -275,7 +275,7 @@ void Game::survivalTick(bool wasOnGround, double prevY) {
     else if (dh < 0) hurt(-dh, &util::DamageSource::STARVE, false);  // starvation must not feed its own exhaustion
 
     // mining: hold the button; progress from the tool and the block's hardness
-    const bool attack = mouseCaptured_ && !inventoryOpen_ && settings_.down("key.attack") && targetMob_ < 0;
+    const bool attack = mouseCaptured_ && !inventoryOpen_ && settings_.down("key.attack") && targetMob_ < 0 && targetEntity_ < 0;
     if (!attack || !target_.hit) {
         if (!cfg_.testSurvival) breaking_ = false;
         else if (breaking_ && target_.hit) breakPos_ = target_.block;  // dev scene: show the cracks on the targeted block

@@ -242,6 +242,12 @@ void draw(const HudData& d, Vector2 mouse) {
     const int s = panelScale(d);
     icons::prepare(d.atlas, s);
 
+    if (d.bossHealth > 0) {
+        const int x = d.screenW / 2 - 91 * s;
+        font::draw("Ender Dragon", (d.screenW - font::width("Ender Dragon", s)) / 2, 4*s, s, WHITE);
+        DrawRectangle(x, 15*s, 182*s, 5*s, {62, 19, 52, 255});
+        DrawRectangle(x+s, 16*s, int(180*s*d.bossHealth/200), 3*s, {239, 57, 177, 255});
+    }
     if (d.underwater) DrawRectangle(0, 0, d.screenW, d.screenH, {20, 50, 140, 30});
 
     // Crosshair: vanilla inverts the colour behind it

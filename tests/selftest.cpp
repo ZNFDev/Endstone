@@ -4,6 +4,8 @@
 #endif
 #include <signal.h>
 #include <unistd.h>
+#include "entity/boss/EndCrystalEntity.hpp"
+#include "entity/boss/EnderDragonEntity.hpp"
 #include "entity/MobEntity.hpp"
 #include "entity/GenericMobEntity.hpp"
 #include "entity/passive/VillagerEntity.hpp"
@@ -1770,6 +1772,44 @@ int main() {
         const std::string& bz = stateDesc(end.getBlock(0, posY - 1, -2)).name;
         const std::string& pz = stateDesc(end.getBlock(0, posY - 1, 2)).name;
         CHECK(bx == px && bz == pz, "exit podium disc is centred (x:%s/%s z:%s/%s)", bx.c_str(), px.c_str(), bz.c_str(), pz.c_str());
+        gen::EndGenerator::activatePodium(end, true);
+        CHECK(end.getBlock(-1,posY,0) == blockState("end_portal") &&
+              end.getBlock(0,columnTop+1,0) == blockState("dragon_egg"), "victory activates exit and places egg");
+        end.setBlock(0,columnTop+1,0,BlockId::Air);
+        gen::EndGenerator::activatePodium(end, false);
+        CHECK(end.getBlock(0,columnTop+1,0) == BlockId::Air, "repeat victory leaves egg collected");
+
+        using namespace entity;
+        auto dragon = spawn<EnderDragonEntity>(&end);
+        EndCrystalEntity crystal(&end, 0), adjacent(&end, 1);
+        dragon->setPosition(0,128,0);
+        crystal.setPosition(0,128,0);
+        auto oldEntities = WorldHooks::allEntities;
+        auto oldPlayer = WorldHooks::closestPlayer;
+        auto oldExplode = WorldHooks::explode;
+        WorldHooks::closestPlayer = nullptr;
+        WorldHooks::allEntities = [&] { return std::vector<Entity*>{dragon.get(), &crystal}; };
+        CHECK(dragon->getHealth() == 200 && dragon->getWidth() == 16, "dragon starts at 200 HP");
+        CHECK(!dragon->attackEntityFrom(DamageSource::FALL,10) && !dragon->attackEntityFrom(DamageSource::LAVA,10), "dragon ignores fall and fire");
+        dragon->attackEntityFrom(*DamageSource::causeArrowDamage(nullptr,nullptr), 20);
+        for (int i = 0; i < 10; ++i) dragon->tick();
+        CHECK(dragon->getHealth() == 181 && dragon->healingSpike == 0, "crystal heals one arrow wound every ten ticks");
+        int blasts = 0;
+        WorldHooks::explode = [&](Entity*, double,double,double,float power) {
+            if (power == 6) ++blasts;
+            adjacent.attackEntityFrom(*DamageSource::causeExplosionDamage(nullptr), 1);
+        };
+        crystal.attackEntityFrom(*DamageSource::causePlayerDamage(nullptr), 1);
+        CHECK(crystal.removed && adjacent.removed && blasts == 1, "two destroyed crystals cause only one explosion");
+        dragon->attackEntityFrom(DamageSource::GENERIC, 1000);
+        const double startY = dragon->posY;
+        for (int i = 0; i < 199; ++i) dragon->tick();
+        CHECK(!dragon->removed && dragon->deathTime == 199, "death animation runs for 200 ticks");
+        dragon->tick();
+        CHECK(dragon->removed && std::abs(dragon->posY-startY-20)<1e-6, "dying dragon rises twenty blocks");
+        WorldHooks::allEntities = oldEntities;
+        WorldHooks::closestPlayer = oldPlayer;
+        WorldHooks::explode = oldExplode;
     }
 
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");
