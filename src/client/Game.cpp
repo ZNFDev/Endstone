@@ -801,6 +801,7 @@ void Game::drawFrame(float alpha) {
     if (sky_.end) sky_renderer_->drawEndSky(camera_);  // before terrain; depth writes off
     if (!sky_.underwater && !sky_.nether && !sky_.end) sky_renderer_->drawCelestials(camera_, time_, sky_.daylight);
     renderer_->draw(camera_, static_cast<float>(w) / h, sky_, cfg_.renderDistance);
+    if (dimension_ != Dimension::Nether) sky_renderer_->drawEndPortalFaces(camera_, *world_);
     if (settings_.clouds && !sky_.nether && !sky_.end) sky_renderer_->drawClouds(camera_, time_, static_cast<float>(alpha), sky_.daylight, cfg_.renderDistance);
     if (target_.hit && !inventoryOpen_) {
         const BlockPos b = target_.block;

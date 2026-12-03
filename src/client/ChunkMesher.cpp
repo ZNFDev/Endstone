@@ -531,6 +531,7 @@ ChunkMeshResult buildChunkMesh(const MeshSnapshot& snap) {
                     const uint16_t id = snap.blocks[I(rx, y, rz)];
                     if (id == 0) continue;
                     const BlockInfo& info = blockInfo(id);
+                    if (info.shape == RenderShape::None) continue;  // barrier, end_portal/gateway: no block-model geometry
 
                     if (info.shape == RenderShape::Liquid) {
                         emitFluid(info.translucent ? water : opaque, ctx, rx, y, rz, info, id);

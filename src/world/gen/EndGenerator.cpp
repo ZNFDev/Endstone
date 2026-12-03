@@ -231,7 +231,8 @@ void EndGenerator::decorate(World& world, int cx, int cz) const {
     for (int x = -4; x <= 4; ++x) {
         for (int z = -4; z <= 4; ++z) {
             for (int y = posY - 1; y <= posY + 32; ++y) {
-                const double dx = x + 0.5 - 0.0, dy = y + 0.5 - (posY + 0.5), dz = z + 0.5 - 0.0;
+                // BlockPos.withinDistance compares block centres: the +0.5 cancels against pos (0,posY,0).
+                const double dx = x, dy = y - posY, dz = z;
                 const double distSq = dx * dx + dy * dy + dz * dz;
                 const bool centre = distSq < 2.5 * 2.5;
                 const bool ring = distSq < 3.5 * 3.5;

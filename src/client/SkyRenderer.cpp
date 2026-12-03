@@ -6,6 +6,8 @@
 #include <rlgl.h>
 
 #include "core/JavaRandom.hpp"
+#include "world/Block.hpp"
+#include "world/World.hpp"
 
 namespace mc::client {
 
@@ -30,6 +32,7 @@ void quad(Vector3 c, Vector3 u, Vector3 v, float su, float sv, float u0, float v
 SkyRenderer::~SkyRenderer() {
     if (loaded_) { UnloadTexture(sun_); UnloadTexture(moon_); }
     if (endSky_.id != 0) UnloadTexture(endSky_);
+    if (endPortal_.id != 0) UnloadTexture(endPortal_);
 }
 
 bool SkyRenderer::load(const std::string& root) {
@@ -44,6 +47,11 @@ bool SkyRenderer::load(const std::string& root) {
     if (endSky_.id != 0) {
         SetTextureFilter(endSky_, TEXTURE_FILTER_POINT);
         SetTextureWrap(endSky_, TEXTURE_WRAP_REPEAT);  // vanilla tiles it 16x across each cube face
+    }
+    endPortal_ = LoadTexture((root + "textures/entity/end_portal.png").c_str());
+    if (endPortal_.id != 0) {
+        SetTextureFilter(endPortal_, TEXTURE_FILTER_POINT);
+        SetTextureWrap(endPortal_, TEXTURE_WRAP_REPEAT);
     }
     ImageFormat(&c, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
     clouds_.assign(256 * 256, false);
@@ -150,6 +158,85 @@ void SkyRenderer::drawEndSky(const Camera3D& cam) {
     rlEnableBackfaceCulling();
     rlEnableDepthMask();
     rlEnableDepthTest();
+}
+
+namespace {
+// EndPortalTileEntityRenderer.getPasses: more layers when the player is close.
+int portalPasses(float distSq) {
+    if (distSq > 36864.0f) return 1;
+    if (distSq > 25600.0f) return 3;
+    if (distSq > 16384.0f) return 5;
+    if (distSq > 9216.0f) return 7;
+    if (distSq > 4096.0f) return 9;
+    if (distSq > 1024.0f) return 11;
+    if (distSq > 576.0f) return 13;
+    if (distSq > 256.0f) return 14;
+    return 15;
+}
+}  // namespace
+
+void SkyRenderer::drawEndPortalFaces(const Camera3D& cam, World& world) {
+    if (endPortal_.id == 0) return;
+    const int px = static_cast<int>(std::floor(cam.position.x));
+    const int py = static_cast<int>(std::floor(cam.position.y));
+    const int pz = static_cast<int>(std::floor(cam.position.z));
+    const BlockId portal = blockState("end_portal");
+    struct Slot { int x, y, z; };
+    std::vector<Slot> slots;
+    for (int y = py - 10; y <= py + 10; ++y)
+        for (int z = pz - 12; z <= pz + 12; ++z)
+            for (int x = px - 12; x <= px + 12; ++x)
+                if (world.getBlock(x, y, z) == portal) slots.push_back({x, y, z});
+    if (slots.empty()) return;
+
+    const int millis = static_cast<int>(GetTime() * 1000.0) % 800000;
+    const float scrollPhase = static_cast<float>(millis) / 800000.0f;
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    rlDisableBackfaceCulling();
+
+    for (const Slot& s : slots) {
+        const float dx = s.x + 0.5f - cam.position.x;
+        const float dy = s.y + 0.75f - cam.position.y;
+        const float dz = s.z + 0.5f - cam.position.z;
+        const int passes = portalPasses(dx * dx + dy * dy + dz * dz);
+        for (int pass = 0; pass < passes; ++pass) {
+            const float f2 = static_cast<float>(pass + 1);
+            const float f1 = pass == 0 ? 0.15f : 2.0f / (18.0f - static_cast<float>(pass));
+            // EndPortalTileEntityRenderer reseeds Random(31100) per tile, so colours depend only on the pass.
+            const uint32_t h = static_cast<uint32_t>(pass * 2654435761u + 31100u);
+            auto rnd = [&](int shift) { return ((h >> shift) & 255u) / 255.0f; };
+            const float cr = (0.1f + 0.5f * rnd(0)) * f1;
+            const float cg = (0.4f + 0.5f * rnd(8)) * f1;
+            const float cb = (0.5f + 0.5f * rnd(16)) * f1;
+            BeginBlendMode(pass == 0 ? BLEND_ALPHA : BLEND_ADDITIVE);
+            rlSetTexture(pass == 0 ? endSky_.id : endPortal_.id);
+            const float angle = std::fmod((f2 * f2 * 4321.0f + f2 * 9.0f) * 2.0f, 360.0f) * DEG2RAD;
+            const float ca = std::cos(angle), sa = std::sin(angle);
+            const float scale = (4.5f - f2 / 4.0f) * 0.5f;  // texgen S/T scale, eye-space units
+            const float su = 17.0f / f2 + scrollPhase * 3.0f;
+            const float sv = (2.0f + f2 / 1.5f) * scrollPhase * 2.0f;
+            auto uv = [&](float wx, float wz, float& u, float& v) {
+                const float rx = wx - cam.position.x, rz = wz - cam.position.z;
+                u = (rx * ca + rz * sa) * scale + su;
+                v = (-rx * sa + rz * ca) * scale + sv;
+            };
+            rlBegin(RL_QUADS);
+            rlColor4f(cr, cg, cb, 1.0f);
+            float u, v;
+            const float yTop = s.y + 0.75f;
+            uv(static_cast<float>(s.x), static_cast<float>(s.z), u, v); rlTexCoord2f(u, v); rlVertex3f(static_cast<float>(s.x), yTop, static_cast<float>(s.z));
+            uv(static_cast<float>(s.x), static_cast<float>(s.z + 1), u, v); rlTexCoord2f(u, v); rlVertex3f(static_cast<float>(s.x), yTop, static_cast<float>(s.z + 1));
+            uv(static_cast<float>(s.x + 1), static_cast<float>(s.z + 1), u, v); rlTexCoord2f(u, v); rlVertex3f(static_cast<float>(s.x + 1), yTop, static_cast<float>(s.z + 1));
+            uv(static_cast<float>(s.x + 1), static_cast<float>(s.z), u, v); rlTexCoord2f(u, v); rlVertex3f(static_cast<float>(s.x + 1), yTop, static_cast<float>(s.z));
+            rlEnd();
+            rlDrawRenderBatchActive();
+        }
+    }
+    rlSetTexture(0);
+    EndBlendMode();
+    rlEnableBackfaceCulling();
+    rlEnableDepthMask();
 }
 
 void SkyRenderer::drawClouds(const Camera3D& cam, long long time, float partial, float daylight, int renderDistance) {

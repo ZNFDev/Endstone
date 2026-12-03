@@ -189,8 +189,8 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
 - **Block states**: every distinct state (log axes, each of the 64 huge-mushroom face combinations, ...) is its own
   16-bit block id with per-face textures and texture rotation; this is the foundation for stairs, slabs, fences, doors.
 - Structure mobs that are not ported yet (iron golems are now ported; cats, snow golems and wandering traders are not)
-  leave their structure slots empty; the activated end portal block is functional but has no tile-entity starfield
-  face yet (vanilla EndPortalRenderer). Vanilla fossils use the
+  leave their structure slots empty; the activated end portal draws the vanilla layered starfield top face (a port
+  of EndPortalTileEntityRenderer). Vanilla fossils use the
   world's shared Random, so they are not seed-reproducible even in vanilla; here that Random is seeded per chunk.
 - Dungeons: spawners spawn nothing yet. Coral picks from the block tags in their JSON order (vanilla's tag order is a
   hash order).
@@ -234,8 +234,8 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
 - **Phase 6c-1 added**: the End dimension foundation — EndChunkGenerator density/shelf terrain and EndBiomeProvider
   biome placement, the 10 obsidian spikes with seeded heights/cages and the inactive exit podium with wall torches,
   a fixed starfield sky (end_sky.png cube), ender-eye frame filling with the vanilla 5x5 12-frame shape check, two-way
-  end-portal travel with the obsidian arrival platform, and three-world save format v10 (the End's player state, edits
-  and containers persist). Selftest covers terrain/biomes/spikes/podium; QA shots `end_platform.png`, `end_podium.png`,
+  end-portal travel with the obsidian arrival platform, the layered end-portal starfield face, and three-world save
+  format v10 (the End's player state, edits and containers persist). Selftest covers terrain/biomes/spikes/podium; QA shots `end_platform.png`, `end_podium.png`,
   `end_arrival.png`, `end_portal_fixed.png`, `end_stars.png`.
 - **Next phases**: End dragon fight/crystals/exit gateway/end cities, bastions, transportation (boats/minecarts/rails),
   multiplayer, performance/polish.

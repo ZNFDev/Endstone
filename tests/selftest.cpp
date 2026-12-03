@@ -1761,6 +1761,15 @@ int main() {
                 }
         CHECK(bedrock >= 4, "exit podium bedrock column exists (bedrock=%d)", bedrock);
         CHECK(torches == 4, "exit podium has four wall torches (torches=%d)", torches);
+        int columnTop = 0;
+        for (int y = 50; y < 120; ++y)
+            if (stateDesc(end.getBlock(0, y, 0)).name == "bedrock") columnTop = y;
+        const int posY = columnTop - 3;  // column spans posY..posY+3
+        const std::string& bx = stateDesc(end.getBlock(-2, posY - 1, 0)).name;
+        const std::string& px = stateDesc(end.getBlock(2, posY - 1, 0)).name;
+        const std::string& bz = stateDesc(end.getBlock(0, posY - 1, -2)).name;
+        const std::string& pz = stateDesc(end.getBlock(0, posY - 1, 2)).name;
+        CHECK(bx == px && bz == pz, "exit podium disc is centred (x:%s/%s z:%s/%s)", bx.c_str(), px.c_str(), bz.c_str(), pz.c_str());
     }
 
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");
