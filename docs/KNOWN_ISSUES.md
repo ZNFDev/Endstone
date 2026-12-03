@@ -29,7 +29,20 @@ On reload, a living dragon resumes with its saved health at the arena spawn. Sav
 partially placed respawn crystals, elapsed death ticks and the coordinates of both ends of every gateway.
 
 The far gateway searches for an island on the 1,024-block ring. Each endpoint has a small landing platform.
-End cities, ships and shulkers remain open.
+
+Fixed in phase 6c-3 (End cities):
+- `EndCity.cpp` ports `EndCityStructure` + `EndCityPieces`: averaged 20-chunk grid (separation 11, salt 10387313),
+  pure `getYPosForStructure` (min of four terrain corners, y ≥ 60, EndMidlands/EndHighlands only), recursive
+  assembly (startHouseTower / tower / tower bridge / fat tower / ship) with vanilla depth-8 and componentType
+  conflict rules, seed-keyed start cache, and chunk-local piece placement under `World::decorate`.
+- Templates: all 20 `structures/end_city/*.nbt` (OVERWRITE vs INSERT processors, structure_block markers ignored).
+- Loot: every End chest rolls `chests/end_city_treasure` on first open (`World::container` routes by dimension);
+  overworld structure chests keep the nine-table position hash. Fixed a bug where slot resize ran before the
+  loot emptiness probe, so structure chests never filled.
+- QA: `--test-endcity` (camera to nearest built start), selftest grid/bounds/purpur/chest/loot checks,
+  `screenshots/end_city.png`.
+- Deferred: Sentry (shulker) and Elytra item-frame data markers need entity spawn plumbing; ship item entities
+  are not dropped. Structure generates fully; those markers are no-ops.
 
 Termux QA used seed 12345, software GL on display 7 and creative flight at render distance 8. The first pair linked
 (96, 75, 0) to (1004, 52, 200). Reloading at death tick 190 completed the first payout at tick 200.

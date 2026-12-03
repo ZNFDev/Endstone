@@ -503,16 +503,22 @@ Container* World::container(BlockPos pos) {
     const BlockPos key = tile::isChest(stateDesc(getBlock(pos.x, pos.y, pos.z)).name) ? tile::chestPrimary(*this, pos) : pos;
     auto& e = containers_[posKey(key)];
     e.first = key;
-    if (static_cast<int>(e.second.items.size()) < n) e.second.items.resize(static_cast<size_t>(n));
-    if (e.second.items.empty() && e.second.burn == 0 && e.second.cook == 0) {  // generated structure chest: roll its loot table once
+    // Generated structure chest: roll the loot table once, before the slot vector is sized
+    // (resize fills with empty stacks, so the emptiness probe must run on the virgin entry).
+    if (e.second.items.empty() && e.second.burn == 0 && e.second.cook == 0) {
         static const char* kTables[] = {"chests/simple_dungeon", "chests/abandoned_mineshaft", "chests/desert_pyramid",
                                         "chests/jungle_temple", "chests/stronghold_corridor", "chests/shipwreck_treasure",
                                         "chests/underwater_ruin_small", "chests/pillager_outpost", "chests/woodland_mansion"};
-        const uint64_t h = static_cast<uint64_t>(posKey(pos)) * 6364136223846793005ULL + 1442695040888963407ULL;
-        const char* table = kTables[(h >> 33) % (sizeof(kTables) / sizeof(kTables[0]))];
-        std::vector<ItemStack> loot = lootDrops(table, BlockId::Air, kNoItem, false, random());
-        for (size_t i = 0; i < e.second.items.size() && i < loot.size(); ++i) e.second.items[i] = loot[i];
+        const char* table;
+        if (dimension_ == Dimension::End) {
+            table = "chests/end_city_treasure";  // LockableLootTileEntity: every End chest uses the city table
+        } else {
+            const uint64_t h = static_cast<uint64_t>(posKey(pos)) * 6364136223846793005ULL + 1442695040888963407ULL;
+            table = kTables[(h >> 33) % (sizeof(kTables) / sizeof(kTables[0]))];
+        }
+        e.second.items = lootDrops(table, BlockId::Air, kNoItem, false, random());
     }
+    if (static_cast<int>(e.second.items.size()) < n) e.second.items.resize(static_cast<size_t>(n));
     return &e.second;
 }
 

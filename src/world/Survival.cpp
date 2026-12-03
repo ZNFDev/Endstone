@@ -29,6 +29,7 @@ const Json* lootTable(const std::string& path) {
     std::lock_guard<std::mutex> lock(g_lootMutex);
     auto it = g_tables.find(path);
     if (it == g_tables.end()) {
+        if (dataRoot().empty()) return nullptr;  // no pack mounted: do not cache the miss
         Json j;
         std::ifstream f(dataRoot() + "loot_tables/" + path + ".json", std::ios::binary);
         if (f) {

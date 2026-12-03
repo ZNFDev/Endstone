@@ -60,6 +60,7 @@ struct GameConfig {
     bool testFortress = false;    // dev: start in the Nether with the terrain untouched (fortress QA)
     bool testDragon = false, testDragonKill = false, testGateway = false;
     bool testEnd = false;         // dev: start in the End (dimension / island QA)
+    bool testEndCity = false;     // dev: teleport to a built End city on the outer islands (city QA)
     bool testEndPortal = false;   // dev: build a lit stronghold portal and step through it
     bool testPortal = false;      // dev: build an obsidian portal frame in front of the player
     bool testTravel = false;      // dev: stand in the test portal long enough to travel (portal QA)

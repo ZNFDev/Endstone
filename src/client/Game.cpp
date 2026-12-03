@@ -19,6 +19,8 @@
 #include "world/BlockModel.hpp"
 #include "world/Fluids.hpp"
 #include "core/MathHelper.hpp"
+#include "entity/boss/EnderDragonEntity.hpp"
+#include "entity/boss/EndCrystalEntity.hpp"
 #include "entity/monster/IllusionerEntity.hpp"
 #include "entity/projectile/EvokerFangsEntity.hpp"
 #include "potion/Effects.hpp"
@@ -27,6 +29,8 @@
 #include "world/Redstone.hpp"
 #include "world/Farming.hpp"
 #include "world/TileEntities.hpp"
+#include "world/Template.hpp"
+#include "world/gen/EndCity.hpp"
 #include "entity/passive/VillagerEntity.hpp"
 
 namespace mc::client {
@@ -233,6 +237,51 @@ void Game::startWorld() {
         player_.yaw = cfg_.yaw;
         player_.pitch = cfg_.pitch;
         player_.flying = cfg_.fly;
+    }
+    if (cfg_.testEndCity) {  // city QA: no dragon fight, camera goes to the nearest built End city start
+        // suppress before switchDimension so ensureDragonFight spawns nothing; loadWorld may have
+        // already spawned a dragon — erase it outright so syncDragonFight cannot re-pin health
+        endDragonDefeated_ = true;
+        endDragonHealth_ = 0;
+        endDeathTicks_ = 0;
+        endCrystalMask_ = 0;
+        pendingDragonDeath_ = false;
+        if (dimension_ != Dimension::End) switchDimension(Dimension::End);
+        entities_.erase(std::remove_if(entities_.begin(), entities_.end(),
+                                       [](const std::unique_ptr<entity::Entity> &e) {
+                                           return dynamic_cast<entity::EnderDragonEntity *>(e.get()) ||
+                                                  dynamic_cast<entity::EndCrystalEntity *>(e.get());
+                                       }),
+                        entities_.end());
+        endDragonDefeated_ = true;
+        endDragonHealth_ = 0;
+        endDeathTicks_ = 0;
+        endCrystalMask_ = 0;
+        pendingDragonDeath_ = false;
+        int scx = 0, scz = 0;
+        if (gen::findEndCityStart(*world_, scx, scz)) {
+            BoundingBox bb;
+            gen::endCityStartAt(*world_, scx, scz, &bb);
+            world_->ensureArea((bb.minX >> 4) - 2, (bb.minZ >> 4) - 2, (bb.maxX >> 4) + 2, (bb.maxZ >> 4) + 2);
+            const int cx = (bb.minX + bb.maxX) / 2;
+            const int cz = (bb.minZ + bb.maxZ) / 2;
+            if (cfg_.hasSpawn) {
+                world_->ensureArea((cfg_.spawnX >> 4) - 1, (cfg_.spawnZ >> 4) - 1, (cfg_.spawnX >> 4) + 1, (cfg_.spawnZ >> 4) + 1);
+                player_.teleport(cfg_.spawnX + 0.5, cfg_.hasSpawnY ? cfg_.spawnY + 0.0 : player_.y, cfg_.spawnZ + 0.5);
+                player_.yaw = cfg_.yaw;
+                player_.pitch = cfg_.pitch;
+            } else {
+                // stand south-east of the city, far enough that the tower tops stay in frame
+                const int px = cx + 40, pz = cz + 40;
+                world_->ensureArea((px >> 4) - 1, (pz >> 4) - 1, (px >> 4) + 1, (pz >> 4) + 1);
+                const int py = std::max(world_->terrainHeight(px, pz) + 22, bb.minY + 16);
+                player_.teleport(px + 0.5, py, pz + 0.5);
+                const double dx = static_cast<double>(cx) - px, dz = static_cast<double>(cz) - pz;
+                if (!cfg_.yawGiven) player_.yaw = static_cast<float>(std::atan2(-dx, dz) * 180.0 / 3.14159265358979323846);
+                if (!cfg_.pitchGiven) player_.pitch = 2;
+            }
+            player_.flying = cfg_.fly;
+        }
     }
     if (cfg_.testDragon || cfg_.testDragonKill || cfg_.testGateway) setupDragonQA();
     if ((cfg_.testNether || cfg_.testFortress) && dimension_ == Dimension::Overworld) switchDimension(Dimension::Nether);

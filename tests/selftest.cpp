@@ -58,7 +58,9 @@
 #include "world/PotionTypes.hpp"
 #include "world/BlockModel.hpp"
 #include "world/BlockBehaviour.hpp"
+#include "world/gen/EndCity.hpp"
 #include "world/gen/NetherFortress.hpp"
+#include "world/Template.hpp"
 #include "entity/Entity.hpp"
 #include "world/Fluids.hpp"
 #include "world/Survival.hpp"
@@ -1810,6 +1812,91 @@ int main() {
         WorldHooks::allEntities = oldEntities;
         WorldHooks::closestPlayer = oldPlayer;
         WorldHooks::explode = oldExplode;
+    }
+
+    // --- 6c-3: End city grid, starts, assembly and chest loot
+    {
+        mc::initBlocks([](const std::string&) { return mc::Tile(0); }, [](const std::string&) { return true; }, "assets");
+        const ChunkPos a = gen::endCityStartChunk(12345, 0, 0);
+        const ChunkPos b = gen::endCityStartChunk(12345, 0, 0);
+        CHECK(a.x == b.x && a.z == b.z, "endCityStartChunk is deterministic (start %d,%d)", a.x, a.z);
+        CHECK(a.x >= 0 && a.x < 20 && a.z >= 0 && a.z < 20, "start lies inside the first grid cell (%d,%d)", a.x, a.z);
+
+        World end(12345, Dimension::End);
+        const ChunkPos s0 = gen::endCityStartChunk(end.seed(), 0, 0);
+        const ChunkPos s1 = gen::endCityStartChunk(end.seed(), 20, 0);
+        CHECK(s1.x != s0.x || s1.z != s0.z, "adjacent cells map to different starts (%d,%d vs %d,%d)", s0.x, s0.z, s1.x, s1.z);
+        CHECK(end.getBiome((s0.x << 4) + 9, (s0.z << 4) + 9) == BiomeId::TheEnd ||
+              end.getBiome((s0.x << 4) + 9, (s0.z << 4) + 9) == BiomeId::EndBarrens ||
+              end.getBiome((s0.x << 4) + 9, (s0.z << 4) + 9) == BiomeId::EndMidlands ||
+              end.getBiome((s0.x << 4) + 9, (s0.z << 4) + 9) == BiomeId::EndHighlands,
+              "grid start biome is an End biome");
+
+        int scx = 0, scz = 0;
+        CHECK(gen::findEndCityStart(end, scx, scz), "seed 12345 has a built End city start in range (at %d,%d)", scx, scz);
+        BoundingBox cityBox;
+        CHECK(gen::endCityStartAt(end, scx, scz, &cityBox), "endCityStartAt returns the start bounds");
+        CHECK(cityBox.xSize() >= 7 && cityBox.zSize() >= 7, "city bounds span at least a house tower (%dx%d)", cityBox.xSize(), cityBox.zSize());
+        CHECK(cityBox.minY >= 60 && cityBox.maxY < 256, "city sits in the island column (y %d..%d)", cityBox.minY, cityBox.maxY);
+
+        end.ensureArea((cityBox.minX >> 4) - 1, (cityBox.minZ >> 4) - 1, (cityBox.maxX >> 4) + 1, (cityBox.maxZ >> 4) + 1);
+        int purpur = 0, chests = 0, stones = 0;
+        for (int cx = (cityBox.minX >> 4) - 1; cx <= (cityBox.maxX >> 4) + 1; ++cx)
+            for (int cz = (cityBox.minZ >> 4) - 1; cz <= (cityBox.maxZ >> 4) + 1; ++cz) {
+                const Chunk* c = end.getChunk(cx, cz);
+                if (!c) continue;
+                for (int x = 0; x < 16; ++x)
+                    for (int z = 0; z < 16; ++z)
+                        for (int y = 0; y < 256; ++y) {
+                            const std::string& n = stateDesc(c->get(x, y, z)).name;
+                            if (n == "purpur_block" || n == "purpur_pillar" || n == "purpur_stairs" || n == "purpur_slab" || n == "smooth_quartz")
+                                ++purpur;
+                            else if (n == "chest") ++chests;
+                            else if (n == "end_stone_bricks") ++stones;
+                        }
+            }
+        CHECK(purpur > 50, "End city places purpur architecture (purpur=%d)", purpur);
+        CHECK(stones > 0, "End city places end stone bricks (bricks=%d)", stones);
+        CHECK(chests >= 1, "End city places at least one treasure chest (chests=%d)", chests);
+
+        // LockableLootTileEntity: every End chest rolls end_city_treasure on first open
+        if (chests >= 1) {
+            BlockPos found;
+            bool located = false;
+            for (int cx = (cityBox.minX >> 4); cx <= (cityBox.maxX >> 4) && !located; ++cx)
+                for (int cz = (cityBox.minZ >> 4); cz <= (cityBox.maxZ >> 4) && !located; ++cz) {
+                    const Chunk* c = end.getChunk(cx, cz);
+                    if (!c) continue;
+                    for (int x = 0; x < 16 && !located; ++x)
+                        for (int z = 0; z < 16 && !located; ++z)
+                            for (int y = 0; y < 256 && !located; ++y)
+                                if (stateDesc(c->get(x, y, z)).name == "chest") {
+                                    found = {(cx << 4) + x, y, (cz << 4) + z};
+                                    located = true;
+                                }
+                }
+            CHECK(located, "found a placed chest to open");
+            if (located) {
+                Container* c = end.container(found);
+                int filled = 0;
+                if (c)
+                    for (const ItemStack& s : c->items)
+                        if (!s.empty()) ++filled;
+                CHECK(c && filled > 0, "End chest rolls loot on first open (filled=%d)", filled);
+            }
+        }
+
+        // Overworld chests still hash to the nine vanilla structure tables
+        World ow(12345);
+        ow.updateLoading(0, 0, 0, 1000.0);
+        const int y = ow.surfaceHeight(8, 8) - 1;
+        ow.setBlock(8, y, 8, findBlock("chest"));
+        Container* oc = ow.container({8, y, 8});
+        int of = 0;
+        if (oc)
+            for (const ItemStack& s : oc->items)
+                if (!s.empty()) ++of;
+        CHECK(oc && of > 0, "overworld structure chest still rolls loot (filled=%d)", of);
     }
 
     std::printf("\n%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");

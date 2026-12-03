@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <map>
 
+#include "world/gen/EndCity.hpp"
 #include "world/gen/Features.hpp"
 #include "world/gen/NetherFortress.hpp"
 #include "world/Redstone.hpp"
@@ -168,6 +169,7 @@ void World::decorate(int cx, int cz) {
         gen::placeNetherFortress(*this, cx, cz);  // FortressStructure: bridges carve their own airspace
     } else if (dimension_ == Dimension::End) {
         endGenerator_.decorate(*this, cx, cz);
+        gen::placeEndCity(*this, cx, cz);
     }
     else gen::decorateChunk(*this, seed_, cx, cz);
     inDecoration_ = false;

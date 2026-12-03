@@ -72,6 +72,20 @@ timeout 300 ./build/minecraft --world victory_qa --test-gateway --fly --yaw -30 
 
 The beam connects the dragon to the nearby crystal that supplies healing. [Healing beam screenshot](screenshots/end_dragon.png)
 
+### End city QA on Termux
+
+`--test-endcity` finds the nearest built city start for the seed, ensures its chunks and parks the camera
+south-east of the house tower looking back at it (override with `--spawn` / `--yaw` / `--pitch`).
+
+```sh
+export DISPLAY=:7 LIBGL_ALWAYS_SOFTWARE=1
+timeout 300 ./build/minecraft --assets minecraftassets --seed 12345 --world endcity_qa --test-endcity --fly --distance 8 --frames 6 --screenshot screenshots/end_city.png
+```
+
+| End city towers | Outer island city |
+|---|---|
+| ![End city](screenshots/end_city.png) | ![End city alternate](screenshots/end_city2.png) |
+
 ## Controls
 
 WASD move · Space jump (double-tap = creative flight) · Shift sneak / descend · Ctrl or double-tap W sprint ·
@@ -262,5 +276,10 @@ F swap main/off hand (non-creative) · [ ] render distance · F3 debug · F2 scr
   and grants 12,000 XP. Enter the gateway near the edge of the arena to travel to its partner on the 1,024-block ring.
   Place an End Crystal on each of the four cardinal bedrock rim blocks to start another fight. Each rematch grants 500 XP
   and opens another gateway pair. Save v11 records health, crystal locations still occupied, death timer and gateway links.
-- **Next phases**: End cities, bastions, transportation (boats/minecarts/rails),
+- **Phase 6c-3** adds End cities on the outer islands — vanilla 20-chunk grid (separation 11, salt 10387313),
+  EndMidlands/EndHighlands starts with surface y ≥ 60, recursive template assembly (house tower / tower / bridge /
+  fat tower / ship) from `structures/end_city/*.nbt`, and `chests/end_city_treasure` on every End chest first open.
+  Selftest covers the grid, start bounds, purpur assembly and loot; QA flag `--test-endcity`, shot `end_city.png`.
+  Shulker (Sentry) and Elytra item-frame markers are deferred — see KNOWN_ISSUES.
+- **Next phases**: bastions, shulkers/elytra markers, transportation (boats/minecarts/rails),
   multiplayer, performance/polish.
